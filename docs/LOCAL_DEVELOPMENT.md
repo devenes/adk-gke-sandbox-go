@@ -13,15 +13,19 @@ This repository is designed for **local-first development and verification** wit
 
 ---
 
-## 2. Environment Configuration
+## 2. Environment Configuration & Precedence
 
-Copy `.env.example` to `.env` if you wish to customize defaults:
+Copy `.env.example` to `.env` to configure your local environment and target GCP project:
 
 ```bash
 cp .env.example .env
+# Edit .env and set GOOGLE_CLOUD_PROJECT=<your-project-id>
 ```
 
-All configuration variables have safe defaults for local verification (`-mode=check` and `-mode=local-exec`). `GOOGLE_CLOUD_PROJECT` is only required when invoking Gemini on Vertex AI (`-mode=agent` or `./bin/loadtest -mode=end-to-end`).
+Both `config.FromEnv()` in Go and the root `Makefile` automatically load `.env` when present using the following precedence:
+1. **Explicit shell environment variables** (`export GOOGLE_CLOUD_PROJECT=...`) override `.env`.
+2. **Values in `.env`** are used when not set in the shell environment.
+3. **No hardcoded project fallback**: local verification (`make check`, `-mode=check`, `-mode=local-exec`, and `make observatory-local`) works without a project ID, whereas Vertex AI and live GKE/Terraform targets require a valid `GOOGLE_CLOUD_PROJECT` and fail with an actionable error if unset.
 
 ---
 

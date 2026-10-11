@@ -46,7 +46,8 @@ flowchart LR
    - Argument counts and sizes are bounded (`MaxArgs = 16`, `MaxArgBytes = 1024`), and execution timeout is clamped to `[DefaultTimeout, MaxTimeout]`.
 3. **Sandbox Claim Provisioning (`internal/sandbox`):**
    - `Adapter.Execute` invokes `ClaimFactory` (backed by `sigs.k8s.io/agent-sandbox/clients/go/sandbox` `Client.CreateSandbox` with explicit `RuntimeLegacyPython`).
-   - The SDK creates a `SandboxClaim` (`extensions.agents.x-k8s.io/v1beta1`) referencing `go-runtime-warmpool` (`spec.warmPoolRef.name`) and waits until the GKE-managed Agent Sandbox controller binds a warm `gVisor` pod.
+   - The SDK creates a `SandboxClaim` (`extensions.agents.x-k8s.io/v1beta1`) referencing `go-runtime-warmpool` (or `go-runtime-coldpool` for 0-replica cold-start benchmarks) and waits until the GKE-managed Agent Sandbox controller binds a `gVisor` pod.
+   - Claim creation uses a dedicated `ProvisioningTimeout` (`SANDBOX_PROVISIONING_TIMEOUT`, default `600s`) decoupled from the code execution budget (`SANDBOX_EXEC_TIMEOUT`, default `30s`) so that 180–260s GKE Autopilot node auto-provisioning does not exhaust the execution timeout.
    - Every `SandboxClaim` sets `ShutdownAfter` (`SANDBOX_CLAIM_TTL`, default `5m`) as a server-side safety net against orphaned claims if the agent process crashes.
 4. **Source Staging & Shell-Free Execution (`internal/sandbox` -> `sandbox-router` -> `internal/runtime`):**
    - The adapter uploads the source to a unique filename `src_<random-hex>.go` via `sb.Write(ctx, stagedFile, []byte(req.Source))` (`POST /upload`).

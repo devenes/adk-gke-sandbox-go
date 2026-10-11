@@ -83,26 +83,20 @@ make test-runtime-amd64
 
 ### 3a. Vertex AI Gemini + Local In-Process Runtime (`TestVertexAIGeminiSmokeWithLocalRuntime`)
 
-Tests real Vertex AI Gemini tool-calling against the local in-process Go runtime server (requires ADC and a valid `GOOGLE_CLOUD_PROJECT` with Vertex AI API enabled; does **not** require a GKE cluster):
+Tests real Vertex AI Gemini tool-calling against the local in-process Go runtime server (requires ADC and a valid `GOOGLE_CLOUD_PROJECT` in `.env` or shell environment with Vertex AI API enabled; does **not** require a GKE cluster):
 
 ```bash
 RUN_VERTEX_SMOKE_TESTS=true \
-GOOGLE_CLOUD_PROJECT=your-gcp-project-id \
-GOOGLE_CLOUD_LOCATION=us-central1 \
-GEMINI_MODEL=gemini-2.5-flash \
 go test -tags=vertexsmoke -v ./internal/agent -run TestVertexAIGeminiSmokeWithLocalRuntime
 ```
 
 ### 3b. Vertex AI Gemini + Live GKE Agent Sandbox (`TestVertexAIGeminiSmokeWithGKESandbox`)
 
-Tests the complete end-to-end ADK Go v2 + Vertex AI Gemini + GKE `SandboxClaim` + `sandbox-router` `TokenReview` + `gVisor` execution flow:
+Tests the complete end-to-end ADK Go v2 + Vertex AI Gemini + GKE `SandboxClaim` + `sandbox-router` `TokenReview` + `gVisor` execution flow (reads `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION` from `.env` or exported shell variables):
 
 ```bash
 RUN_VERTEX_SMOKE_TESTS=true \
 RUN_GKE_SANDBOX_INTEGRATION_TESTS=true \
-GOOGLE_CLOUD_PROJECT=your-gcp-project-id \
-GOOGLE_CLOUD_LOCATION=us-central1 \
-GEMINI_MODEL=gemini-2.5-flash \
 SANDBOX_NAMESPACE=agent-sandbox \
 SANDBOX_TEMPLATE_NAME=go-runtime-template \
 SANDBOX_WARM_POOL_NAME=go-runtime-warmpool \
@@ -135,29 +129,12 @@ go test -tags=gkeintegration -v ./internal/sandbox -run TestLiveGKESandboxExecut
 Evaluates concurrent independent agent executions (`10 → 25 → 50`) in either `end-to-end` mode (Vertex AI Gemini + GKE Agent Sandbox) or `sandbox-only` mode (deterministic Go program + GKE Agent Sandbox), capturing phase latencies (`p50`/`p95`/`max`), peak in-flight concurrency, and pre/post-stage `SandboxClaim` cleanup:
 
 ```bash
-# 1. Start a local port-forward to sandbox-router and mint a short-lived TokenReview JWT
-kubectl -n agent-sandbox port-forward svc/sandbox-router 18080:8080 &
-PF_PID=$!
-export SANDBOX_ROUTER_BEARER_TOKEN="$(kubectl -n agent-sandbox create token adk-agent-ksa --audience=sandbox-router --duration=30m)"
-
-# 2. Run Stage 1 (C=10) end-to-end load test
-GOOGLE_CLOUD_PROJECT=your-gcp-project-id \
-GOOGLE_CLOUD_LOCATION=us-central1 \
-GEMINI_MODEL=gemini-2.5-flash \
-SANDBOX_NAMESPACE=agent-sandbox \
-SANDBOX_TEMPLATE_NAME=go-runtime-template \
-SANDBOX_WARM_POOL_NAME=go-runtime-warmpool \
-SANDBOX_ROUTER_URL=http://127.0.0.1:18080 \
-./bin/loadtest -mode=end-to-end -concurrency=10 -timeout=90s -output=loadtest-results.json
-
-# 3. Run Stage 1 (C=10) sandbox-only load test
-SANDBOX_NAMESPACE=agent-sandbox \
-SANDBOX_TEMPLATE_NAME=go-runtime-template \
-SANDBOX_WARM_POOL_NAME=go-runtime-warmpool \
-SANDBOX_ROUTER_URL=http://127.0.0.1:18080 \
-./bin/loadtest -mode=sandbox-only -concurrency=10 -timeout=90s -output=loadtest-sandbox-only-results.json
-
-kill "${PF_PID}"
+# Run progressive CLI benchmarks using GOOGLE_CLOUD_PROJECT from .env
+make benchmark-smoke
+make benchmark-10
+make benchmark-25
+make benchmark-50
+make benchmark-100
 ```
 
 See [Staged Concurrent Load Testing Guide & Results (`docs/LOAD_TESTING.md`)](LOAD_TESTING.md) for the complete architecture, CLI reference, and verified Stage 1 (`C=10`) empirical results.

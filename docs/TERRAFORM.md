@@ -36,38 +36,45 @@ make terraform-validate
 
 `terraform/environments/dev` is the single active infrastructure root and uses local Terraform state (`terraform/environments/dev/terraform.tfstate`, excluded from git via `.gitignore`) so that the entire Google Cloud stack can be provisioned and destroyed cleanly with a single state file.
 
-### Provisioning (`terraform apply`)
+### Centralized Configuration via `.env` (Recommended)
+
+The root `Makefile` automatically maps `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION` from `.env` (or explicit shell overrides) to `TF_VAR_project_id`, `TF_VAR_region`, and `-var` flags:
 
 ```bash
-cd terraform/environments/dev
-cp terraform.tfvars.example terraform.tfvars
-# Set project_id = "your-gcp-project-id" and region = "us-central1" in terraform.tfvars
-terraform init
-terraform plan -out=tfplan
-terraform apply tfplan
+cp .env.example .env
+# Set GOOGLE_CLOUD_PROJECT=<your-project-id> in .env
+
+# 1. Safe local initialization, validation, and plan generation
+make terraform-init
+make terraform-validate
+make terraform-plan
+
+# 2. Provision cloud resources (mutates Google Cloud infrastructure)
+make terraform-apply
 ```
 
-### Verified Outputs (`terraform output`)
+*(Alternatively, if running `terraform` directly inside `terraform/environments/dev`, copy `terraform.tfvars.example` to `terraform.tfvars` and set `project_id` and `region`.)*
 
-| Output | Verified Value (`your-gcp-project-id` / `us-central1`) |
+### Verified Outputs (`terraform -chdir=terraform/environments/dev output`)
+
+| Output | Value Pattern |
 |---|---|
 | `cluster_name` | `adk-sandbox-autopilot` |
-| `cluster_location` | `us-central1` |
+| `cluster_location` | `<GOOGLE_CLOUD_LOCATION>` (default `us-central1`) |
 | `cluster_endpoint` | `<cluster-control-plane-ip>` (public control-plane endpoint; worker nodes remain private) |
-| `workload_identity_pool` | `your-gcp-project-id.svc.id.goog` |
-| `agent_gsa_email` | `adk-agent-sa@your-gcp-project-id.iam.gserviceaccount.com` |
-| `artifact_registry_url` | `us-central1-docker.pkg.dev/your-gcp-project-id/adk-sandbox` |
+| `workload_identity_pool` | `<GOOGLE_CLOUD_PROJECT>.svc.id.goog` |
+| `agent_gsa_email` | `adk-sandbox-agent@<GOOGLE_CLOUD_PROJECT>.iam.gserviceaccount.com` |
+| `artifact_registry_url` | `<GOOGLE_CLOUD_LOCATION>-docker.pkg.dev/<GOOGLE_CLOUD_PROJECT>/adk-sandbox` |
 | `monitoring_dashboard_id` | `projects/<project-number>/dashboards/<dashboard-id>` |
 
-### Complete Teardown (`terraform destroy`)
+### Complete Teardown (`make k8s-delete` & `make terraform-destroy`)
 
 Before destroying infrastructure, delete the Kubernetes workloads in `agent-sandbox` so all `SandboxClaim` and `SandboxWarmPool` resources terminate cleanly:
 
 ```bash
 # 1. Remove Kubernetes application resources
-kubectl delete -k deploy/overlays/dev --ignore-not-found=true
+make k8s-delete
 
 # 2. Destroy all Terraform-managed Google Cloud resources
-cd terraform/environments/dev
-terraform destroy
+make terraform-destroy
 ```

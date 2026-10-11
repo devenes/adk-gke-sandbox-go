@@ -14,6 +14,7 @@
 | **Google GenAI Go SDK** | `google.golang.org/genai` | `v1.71.0` | `v1.0.0+` | Transitive/direct via `google.golang.org/adk/v2@v2.5.0` |
 | **Agent Sandbox Go SDK** | `sigs.k8s.io/agent-sandbox` (`clients/go/sandbox`) | `v1.0.6` | `v1.0.0+` (`v1beta1` API) | [github.com/kubernetes-sigs/agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) |
 | **Prometheus Go Client** | `github.com/prometheus/client_golang` | `v1.24.1` | `v1.24.1` | Required by `sigs.k8s.io/agent-sandbox@v1.0.6` |
+| **Go Dotenv Loader** | `github.com/joho/godotenv` | `v1.5.1` | `v1.5.1` | Optional local `.env` configuration loader (`internal/config`) |
 | **GKE Cluster Version** | `min_master_version` / release baseline | `1.36.4-gke.2046000` | `1.36.3-gke.1767000` (`v1beta1` CRDs) | [Enable Agent Sandbox on GKE](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/how-install-agent-sandbox) & `gcloud container get-server-config --region=us-central1` |
 | **Agent Sandbox Core CRD** | `sandboxes.agents.x-k8s.io` | `agents.x-k8s.io/v1beta1` | `v1beta1` | `sigs.k8s.io/agent-sandbox/api/v1beta1` |
 | **Agent Sandbox Extensions CRDs** | `sandboxtemplates`, `sandboxwarmpools`, `sandboxclaims` | `extensions.agents.x-k8s.io/v1beta1` | `v1beta1` | `sigs.k8s.io/agent-sandbox/extensions/api/v1beta1` |

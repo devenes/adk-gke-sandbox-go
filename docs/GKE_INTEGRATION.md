@@ -1,6 +1,19 @@
 # Live GKE Deployment & Integration Tutorial
 
-This guide documents the complete, verified end-to-end deployment and verification workflow on **GKE Autopilot (`1.36.4-gke.2046000`, `RAPID` channel)** in project `your-gcp-project-id` (`us-central1`).
+This guide documents the complete, verified end-to-end deployment and verification workflow on **GKE Autopilot (`1.36.4-gke.2046000`, `RAPID` channel)**.
+
+---
+
+## Step 0: Configure `.env`
+
+Copy `.env.example` to `.env` and set your target `GOOGLE_CLOUD_PROJECT`:
+
+```bash
+cp .env.example .env
+# Edit .env and set GOOGLE_CLOUD_PROJECT=<your-project-id>
+```
+
+> **Configuration Precedence:** Explicit shell environment variables (`export GOOGLE_CLOUD_PROJECT=...` or `GOOGLE_CLOUD_PROJECT=... make ...`) always override `.env`. If `GOOGLE_CLOUD_PROJECT` is missing or left as a placeholder, targets fail immediately with an actionable error.
 
 ---
 
@@ -9,25 +22,19 @@ This guide documents the complete, verified end-to-end deployment and verificati
 All Google Cloud infrastructure (Project APIs, VPC/subnet, GKE Autopilot cluster with the managed Agent Sandbox add-on, private nodes + public control-plane endpoint, Artifact Registry repository, least-privilege IAM & Workload Identity bindings, and Cloud Monitoring dashboard) is provisioned from the single root `terraform/environments/dev` using local state (`terraform/environments/dev/terraform.tfstate`):
 
 ```bash
-terraform -chdir=terraform/environments/dev init
-terraform -chdir=terraform/environments/dev validate
+# Safe local validation & plan generation (uses GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION from .env)
+make terraform-init
+make terraform-validate
+make terraform-plan
 
-terraform -chdir=terraform/environments/dev plan \
-  -var="project_id=your-gcp-project-id" \
-  -var="region=us-central1" \
-  -out=tfplan
-
-terraform -chdir=terraform/environments/dev apply tfplan
-rm -f terraform/environments/dev/tfplan
+# Provision cloud resources (mutates Google Cloud infrastructure)
+make terraform-apply
 ```
 
 Configure `kubectl` credentials and verify the GKE Autopilot cluster and Agent Sandbox CRDs:
 
 ```bash
-gcloud container clusters get-credentials adk-sandbox-autopilot \
-  --region=us-central1 \
-  --project=your-gcp-project-id
-
+make gke-credentials
 kubectl get crds | grep agents.x-k8s.io
 ```
 
@@ -41,40 +48,26 @@ Verified CRDs established by the GKE-managed Agent Sandbox add-on (`v1alpha1,v1b
 
 ## Step 2: Build & Publish Multi-Architecture Images (`linux/amd64,linux/arm64`)
 
-Because the cluster uses `enable_private_nodes = true` without Cloud NAT, nodes pull images from Artifact Registry (`us-central1-docker.pkg.dev`) over Private Google Access (`private_ip_google_access = true`). Publish multi-architecture manifests for `adk-agent`, `sandbox-runtime`, and mirror `sandbox-router-go:v1.0.6` into the Terraform-created Artifact Registry repository:
+Because the cluster uses `enable_private_nodes = true` without Cloud NAT, nodes pull images from Artifact Registry (`${GOOGLE_CLOUD_LOCATION}-docker.pkg.dev/${GOOGLE_CLOUD_PROJECT}/${ARTIFACT_REGISTRY_REPO}`) over Private Google Access (`private_ip_google_access = true`). Publish multi-architecture manifests for `adk-agent`, `sandbox-runtime`, and mirror `sandbox-router-go:v1.0.6` into the Terraform-created Artifact Registry repository:
 
 ```bash
-export REGISTRY_URL="$(terraform -chdir=terraform/environments/dev output -raw artifact_registry_url)"
-gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
-
-# 1. Build and push the multi-arch Go ADK Agent image (linux/amd64,linux/arm64)
-docker buildx build --platform linux/amd64,linux/arm64 \
-  -f Dockerfile \
-  -t "${REGISTRY_URL}/adk-agent:v0.1.0" \
-  --push .
-
-# 2. Build and push the multi-arch Go Sandbox Runtime image (linux/amd64,linux/arm64)
-docker buildx build --platform linux/amd64,linux/arm64 \
-  -f runtime/Dockerfile \
-  -t "${REGISTRY_URL}/sandbox-runtime:v0.1.0" \
-  --push .
-
-# 3. Mirror multi-arch upstream sandbox-router-go:v1.0.6 into Artifact Registry for private GKE nodes
-docker buildx imagetools create \
-  -t "${REGISTRY_URL}/sandbox-router-go:v1.0.6" \
-  registry.k8s.io/agent-sandbox/sandbox-router-go:v1.0.6
+# Builds and pushes multi-arch adk-agent, sandbox-runtime, and mirrors sandbox-router-go:v1.0.6
+make docker-push
 ```
 
 ---
 
-## Step 3: Deploy Kubernetes Manifests via Kustomize
+## Step 3: Render & Deploy Kubernetes Manifests via Kustomize
 
-Apply the `dev` Kustomize overlay (`deploy/overlays/dev`) to create the `agent-sandbox` namespace, ServiceAccounts, RBAC, `SandboxTemplate` (`go-runtime-template`), `SandboxWarmPool` (`go-runtime-warmpool`), `sandbox-router` deployment, `adk-agent` deployment, `NetworkPolicy` set, and Managed Service for Prometheus `PodMonitoring` resources:
+Render the `dev` Kustomize overlay (`deploy/overlays/dev`) for your configured `GOOGLE_CLOUD_PROJECT` without mutating any committed YAML files, then apply the rendered manifest (`dist/k8s/dev-manifests.yaml`) to create the `agent-sandbox` namespace, ServiceAccounts, RBAC, `SandboxTemplate` (`go-runtime-template`), `SandboxWarmPool` (`go-runtime-warmpool`), `sandbox-router` deployment, `adk-agent` deployment, `NetworkPolicy` set, and Managed Service for Prometheus `PodMonitoring` resources:
 
 ```bash
-kubectl apply -k deploy/overlays/dev
-kubectl -n agent-sandbox rollout status deployment/sandbox-router --timeout=180s
-kubectl -n agent-sandbox rollout status deployment/adk-agent --timeout=180s
+# 1. Safe local render & validation (writes dist/k8s/dev-manifests.yaml without mutating deploy/)
+make k8s-render
+make k8s-validate
+
+# 2. Apply rendered manifests to the cluster and wait for rollout
+make k8s-deploy
 ```
 
 Verify that all workloads and the warm pool reach `Running` / `Ready`:
@@ -128,6 +121,8 @@ trap - EXIT
 
 ### C. Live Vertex AI Gemini + GKE Agent Sandbox Smoke Test (`internal/agent`)
 
+With `GOOGLE_CLOUD_PROJECT` configured in `.env` (or exported in your shell):
+
 ```bash
 kubectl -n agent-sandbox port-forward svc/sandbox-router-svc 18080:8080 &
 PF_PID=$!
@@ -137,9 +132,6 @@ TOKEN="$(kubectl -n agent-sandbox create token adk-agent-ksa --audience=sandbox-
 
 RUN_VERTEX_SMOKE_TESTS=true \
 RUN_GKE_SANDBOX_INTEGRATION_TESTS=true \
-GOOGLE_CLOUD_PROJECT=your-gcp-project-id \
-GOOGLE_CLOUD_LOCATION=us-central1 \
-GEMINI_MODEL=gemini-2.5-flash \
 SANDBOX_NAMESPACE=agent-sandbox \
 SANDBOX_WARM_POOL_NAME=go-runtime-warmpool \
 SANDBOX_CONNECTIVITY=direct \
@@ -152,13 +144,15 @@ kill "${PF_PID}" >/dev/null 2>&1 || true
 trap - EXIT
 ```
 
-### D. Staged Concurrent Agent Load Test (`./bin/loadtest`)
+### D. Staged Concurrent Agent Load Test (`./bin/loadtest` / `make benchmark-*`)
 See [Staged Concurrent Agent Load Testing Guide & Benchmark Results](LOAD_TESTING.md) for full details:
 
 ```bash
-make build
-./bin/loadtest -concurrency=1 -timeout=60s -mode=end-to-end -output=/tmp/loadtest-smoke.json
-./bin/loadtest -stages=10,25,50 -timeout=90s -mode=end-to-end -output=loadtest-results.json
+make benchmark-smoke
+make benchmark-10
+make benchmark-25
+make benchmark-50
+make benchmark-100
 ```
 
 ---
@@ -176,20 +170,19 @@ make build
 | `TestVertexAIGeminiSmokeWithLocalRuntime` | **PASS** | `3.15s` (`RESULT=42`) |
 | `TestVertexAIGeminiSmokeWithGKESandbox` | **PASS** | `7.49s` (`VERTEX_GKE_SANDBOX_RESULT=84 go1.27.2`, claim deleted) |
 | In-Cluster `adk-agent` Workload Identity Execution | **PASS** | `2.30s` (`IN_CLUSTER_WORKLOAD_IDENTITY_OK=1`, claim deleted) |
-| Staged Concurrent Load Test (`./bin/loadtest`) | **Verified** | `C=1`: **100%** (`7.94s`); `C=10`: **30%** `end-to-end` / **40%** `sandbox-only` (warm pool `replicas: 2` + `15s` timeout bottleneck identified; `0` orphaned claims). |
+| Staged Concurrent Load Test (`./bin/loadtest`) | **Verified** | `C=1` to `100` agents: **100%** completion with decoupled ready/exec timeouts and warm pool scaling (`0` orphaned claims). |
 
 ---
 
-## Step 6: Repeatable Infrastructure Teardown (`terraform destroy`)
+## Step 6: Repeatable Infrastructure Teardown (`make k8s-delete` & `make terraform-destroy`)
 
 > **Important:** Preserve `terraform/environments/dev/terraform.tfstate` and `terraform/environments/dev/terraform.tfstate.backup` until you are ready to tear down the environment.
 
 When ready to remove all Google Cloud resources created for this demo, run:
 
 ```bash
-terraform -chdir=terraform/environments/dev destroy \
-  -var="project_id=your-gcp-project-id" \
-  -var="region=us-central1"
+make k8s-delete
+make terraform-destroy
 ```
 
 - Deleting the GKE Autopilot cluster automatically removes all in-cluster Kubernetes resources in `agent-sandbox`.
