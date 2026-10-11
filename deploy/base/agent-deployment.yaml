@@ -13,6 +13,10 @@ spec:
     app.kubernetes.io/name: adk-agent
     app.kubernetes.io/component: adk-agent
   ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
     - name: metrics
       port: 9090
       targetPort: metrics
@@ -55,6 +59,9 @@ spec:
           args:
             - "-mode=agent"
           ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
             - name: metrics
               containerPort: 9090
               protocol: TCP
@@ -71,6 +78,8 @@ spec:
               value: "agent-sandbox"
             - name: SANDBOX_WARM_POOL_NAME
               value: "go-runtime-warmpool"
+            - name: SANDBOX_COLD_POOL_NAME
+              value: "go-runtime-coldpool"
             - name: SANDBOX_TEMPLATE_NAME
               value: "go-runtime-template"
             - name: SANDBOX_CONNECTIVITY
@@ -88,15 +97,19 @@ spec:
             - name: SANDBOX_CLAIM_TTL
               value: "5m"
             - name: EXECUTION_TIMEOUT
-              value: "15s"
+              value: "30s"
             - name: MAX_EXECUTION_TIMEOUT
               value: "60s"
             - name: CLEANUP_TIMEOUT
               value: "30s"
             - name: SANDBOX_READY_TIMEOUT
-              value: "60s"
+              value: "120s"
             - name: METRICS_LISTEN_ADDR
               value: ":9090"
+            - name: OBSERVATORY_LISTEN_ADDR
+              value: ":8080"
+            - name: BENCHMARK_STORE_PATH
+              value: "/tmp/benchmark-history.json"
             - name: LOG_LEVEL
               value: "INFO"
             - name: LOG_FORMAT
@@ -135,6 +148,8 @@ spec:
             - name: router-token
               mountPath: /var/run/secrets/sandbox-router
               readOnly: true
+            - name: tmp
+              mountPath: /tmp
       volumes:
         - name: router-token
           projected:
@@ -143,3 +158,7 @@ spec:
                   path: token
                   audience: sandbox-router
                   expirationSeconds: 3600
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi
+

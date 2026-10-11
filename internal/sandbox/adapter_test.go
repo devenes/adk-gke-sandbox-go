@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -427,6 +428,127 @@ func TestManifestAndRouterConfigurationConsistency(t *testing.T) {
 			if !strings.Contains(df.content, want) {
 				t.Fatalf("%s missing required multi-arch snippet %q", df.name, want)
 			}
+		}
+	}
+
+	// 7. Overlay manifests must use PROJECT_ID template placeholders and never hardcode enes-turan-demo.
+	devPatchYAML := readManifest("deploy/overlays/dev/agent-config-patch.yaml")
+	devKustomizationYAML := readManifest("deploy/overlays/dev/kustomization.yaml")
+	for _, m := range []struct {
+		name    string
+		content string
+	}{
+		{"deploy/base/agent-deployment.yaml", agentYAML},
+		{"deploy/base/sandbox-template.yaml", templateYAML},
+		{"deploy/overlays/dev/agent-config-patch.yaml", devPatchYAML},
+		{"deploy/overlays/dev/kustomization.yaml", devKustomizationYAML},
+	} {
+		if strings.Contains(m.content, "enes-turan-demo") {
+			t.Fatalf("%s must not hardcode enes-turan-demo", m.name)
+		}
+	}
+	if !strings.Contains(devPatchYAML, "adk-sandbox-agent@PROJECT_ID.iam.gserviceaccount.com") {
+		t.Fatalf("deploy/overlays/dev/agent-config-patch.yaml missing PROJECT_ID GSA annotation placeholder")
+	}
+	if !strings.Contains(devKustomizationYAML, "newName: us-central1-docker.pkg.dev/PROJECT_ID/adk-sandbox/sandbox-runtime") {
+		t.Fatalf("deploy/overlays/dev/kustomization.yaml missing PROJECT_ID image placeholder")
+	}
+}
+
+func TestRenderDevOverlayForCustomProject(t *testing.T) {
+	t.Parallel()
+
+	var buildCmd *exec.Cmd
+	tmpDir := t.TempDir()
+	baseDst := filepath.Join(tmpDir, "deploy", "base")
+	overlayDst := filepath.Join(tmpDir, "deploy", "overlays", "dev")
+	if err := os.MkdirAll(baseDst, 0o755); err != nil {
+		t.Fatalf("MkdirAll(baseDst): %v", err)
+	}
+	if err := os.MkdirAll(overlayDst, 0o755); err != nil {
+		t.Fatalf("MkdirAll(overlayDst): %v", err)
+	}
+
+	baseSrc := filepath.Join("..", "..", "deploy", "base")
+	baseEntries, err := os.ReadDir(baseSrc)
+	if err != nil {
+		t.Fatalf("ReadDir(baseSrc): %v", err)
+	}
+	for _, entry := range baseEntries {
+		if entry.IsDir() {
+			continue
+		}
+		raw, rErr := os.ReadFile(filepath.Join(baseSrc, entry.Name()))
+		if rErr != nil {
+			t.Fatalf("ReadFile(%s): %v", entry.Name(), rErr)
+		}
+		if wErr := os.WriteFile(filepath.Join(baseDst, entry.Name()), raw, 0o600); wErr != nil {
+			t.Fatalf("WriteFile(%s): %v", entry.Name(), wErr)
+		}
+	}
+
+	const (
+		testProject  = "demo-custom-project-99"
+		testLocation = "europe-west1"
+	)
+
+	overlaySrc := filepath.Join("..", "..", "deploy", "overlays", "dev")
+	for _, fileName := range []string{"agent-config-patch.yaml", "kustomization.yaml"} {
+		raw, rErr := os.ReadFile(filepath.Join(overlaySrc, fileName))
+		if rErr != nil {
+			t.Fatalf("ReadFile(%s): %v", fileName, rErr)
+		}
+		rendered := string(raw)
+		if fileName == "kustomization.yaml" {
+			rendered = strings.ReplaceAll(
+				rendered,
+				"newName: us-central1-docker.pkg.dev/PROJECT_ID/adk-sandbox/",
+				"newName: "+testLocation+"-docker.pkg.dev/"+testProject+"/adk-sandbox/",
+			)
+		} else {
+			rendered = strings.ReplaceAll(rendered, "PROJECT_ID", testProject)
+			rendered = strings.ReplaceAll(rendered, `"us-central1"`, `"`+testLocation+`"`)
+		}
+		if wErr := os.WriteFile(filepath.Join(overlayDst, fileName), []byte(rendered), 0o600); wErr != nil {
+			t.Fatalf("WriteFile(%s): %v", fileName, wErr)
+		}
+	}
+
+	if _, err := exec.LookPath("kustomize"); err == nil {
+		buildCmd = exec.Command("kustomize", "build", overlayDst)
+	} else if _, err := exec.LookPath("kubectl"); err == nil {
+		buildCmd = exec.Command("kubectl", "kustomize", overlayDst)
+	} else {
+		t.Skip("neither kustomize nor kubectl is installed in PATH")
+	}
+
+	outBytes, err := buildCmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("kustomize render failed: %v\n%s", err, string(outBytes))
+	}
+	out := string(outBytes)
+
+	for _, want := range []string{
+		"iam.gke.io/gcp-service-account: adk-sandbox-agent@" + testProject + ".iam.gserviceaccount.com",
+		"value: " + testProject,
+		"value: " + testLocation,
+		"image: " + testLocation + "-docker.pkg.dev/" + testProject + "/adk-sandbox/sandbox-runtime:latest",
+		"image: " + testLocation + "-docker.pkg.dev/" + testProject + "/adk-sandbox/adk-agent:latest",
+		"image: " + testLocation + "-docker.pkg.dev/" + testProject + "/adk-sandbox/sandbox-router-go:v1.0.6",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("rendered manifest missing expected substitution %q", want)
+		}
+	}
+
+	for _, forbidden := range []string{
+		"PROJECT_ID",
+		"REPLACE_WITH_PROJECT_ID",
+		"your-gcp-project-id",
+		"enes-turan-demo",
+	} {
+		if strings.Contains(out, forbidden) {
+			t.Fatalf("rendered manifest still contains unreplaced or hardcoded token %q", forbidden)
 		}
 	}
 }

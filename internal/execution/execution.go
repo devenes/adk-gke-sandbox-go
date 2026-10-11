@@ -45,6 +45,25 @@ type Result struct {
 	Truncated   bool          `json:"truncated"`
 	ClaimName   string        `json:"claim_name,omitempty"`
 	SandboxName string        `json:"sandbox_name,omitempty"`
+
+	// Extended lifecycle telemetry populated when available.
+	LaunchType           string        `json:"launch_type,omitempty"`
+	WarmPoolName         string        `json:"warm_pool_name,omitempty"`
+	PodName              string        `json:"pod_name,omitempty"`
+	PodIP                string        `json:"pod_ip,omitempty"`
+	NodeName             string        `json:"node_name,omitempty"`
+	ClaimRequestedAt     *time.Time    `json:"claim_requested_at,omitempty"`
+	ClaimCreatedAt       *time.Time    `json:"claim_created_at,omitempty"`
+	PodScheduledAt       *time.Time    `json:"pod_scheduled_at,omitempty"`
+	ContainerReadyAt     *time.Time    `json:"container_ready_at,omitempty"`
+	SandboxReadyAt       *time.Time    `json:"sandbox_ready_at,omitempty"`
+	ClaimFulfilledAt     *time.Time    `json:"claim_fulfilled_at,omitempty"`
+	ExecStartedAt        *time.Time    `json:"exec_started_at,omitempty"`
+	ExecCompletedAt      *time.Time    `json:"exec_completed_at,omitempty"`
+	CleanupCompletedAt   *time.Time    `json:"cleanup_completed_at,omitempty"`
+	ProvisioningDuration time.Duration `json:"provisioning_duration,omitempty"`
+	CodeExecDuration     time.Duration `json:"code_exec_duration,omitempty"`
+	CleanupDuration      time.Duration `json:"cleanup_duration,omitempty"`
 }
 
 // Executor is the low-level interface implemented by the GKE Agent Sandbox SDK adapter
@@ -56,12 +75,13 @@ type Executor interface {
 
 // Policy defines safety bounds enforced before and after every sandbox execution.
 type Policy struct {
-	DefaultTimeout time.Duration
-	MaxTimeout     time.Duration
-	MaxSourceBytes int
-	MaxOutputBytes int
-	MaxArgs        int
-	MaxArgBytes    int
+	DefaultTimeout      time.Duration
+	MaxTimeout          time.Duration
+	ProvisioningTimeout time.Duration
+	MaxSourceBytes      int
+	MaxOutputBytes      int
+	MaxArgs             int
+	MaxArgBytes         int
 }
 
 // DefaultPolicy returns conservative production defaults for sandbox code execution.
@@ -225,7 +245,12 @@ func (s *Service) Execute(ctx context.Context, req Request) (Result, error) {
 	timeout := s.policy.EffectiveTimeout(req.Timeout)
 	req.Timeout = timeout
 
-	execCtx, cancel := context.WithTimeout(ctx, timeout)
+	outerTimeout := timeout
+	if s.policy.ProvisioningTimeout > 0 {
+		outerTimeout = s.policy.ProvisioningTimeout + timeout
+	}
+
+	execCtx, cancel := context.WithTimeout(ctx, outerTimeout)
 	defer cancel()
 
 	res, err := s.executor.Execute(execCtx, req)

@@ -119,6 +119,8 @@ spec:
   ingress:
     - ports:
         - protocol: TCP
+          port: 8080
+        - protocol: TCP
           port: 9090
   egress:
     - to:

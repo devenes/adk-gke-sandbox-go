@@ -15,11 +15,15 @@ func TestRecorderExposesPrometheusMetrics(t *testing.T) {
 	rec := metrics.NewRecorder(nil)
 	rec.IncActive()
 	rec.ObserveClaimDuration(150 * time.Millisecond)
+	rec.ObserveClaimDurationByType("warm", 150*time.Millisecond)
+	rec.ObserveClaimDurationByType("cold", 18*time.Second)
 	rec.RecordCleanup(nil)
 	rec.RecordCleanup(errors.New("cleanup failed"))
 	rec.RecordTruncation()
 	rec.RecordExecution("success", "", 0, 250*time.Millisecond)
 	rec.RecordExecution("error", "timeout", 124, 5*time.Second)
+	rec.RecordBenchmarkRun("warm-pool", "completed")
+	rec.RecordBenchmarkTask("warm-pool", "warm", "success")
 	rec.DecActive()
 
 	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
@@ -39,6 +43,10 @@ func TestRecorderExposesPrometheusMetrics(t *testing.T) {
 		`adk_sandbox_output_truncations_total 1`,
 		`adk_sandbox_active_executions 0`,
 		`adk_sandbox_claim_provisioning_duration_seconds_count 1`,
+		`adk_sandbox_claim_provisioning_by_type_duration_seconds_count{launch_type="warm"} 1`,
+		`adk_sandbox_claim_provisioning_by_type_duration_seconds_count{launch_type="cold"} 1`,
+		`adk_sandbox_benchmark_runs_total{status="completed",strategy="warm-pool"} 1`,
+		`adk_sandbox_benchmark_tasks_total{launch_type="warm",status="success",strategy="warm-pool"} 1`,
 	}
 
 	for _, exp := range expected {
