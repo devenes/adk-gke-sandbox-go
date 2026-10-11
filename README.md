@@ -1,8 +1,19 @@
 # Agent Sandbox Observatory
 
+[![CI](https://github.com/devenes/adk-gke-sandbox-go/actions/workflows/ci.yml/badge.svg)](https://github.com/devenes/adk-gke-sandbox-go/actions/workflows/ci.yml)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/devenes/adk-gke-sandbox-go?logo=go&color=00ADD8)](go.mod)
+[![GKE Autopilot](https://img.shields.io/badge/GKE-Autopilot-326CE5?logo=googlecloud&logoColor=white)](https://cloud.google.com/kubernetes-engine)
+[![Google ADK](https://img.shields.io/badge/Google%20ADK-Go%20v2-4285F4?logo=google&logoColor=white)](https://github.com/google/adk)
+[![Vertex AI](https://img.shields.io/badge/Vertex%20AI-Gemini%202.5-4285F4?logo=googlecloud&logoColor=white)](https://cloud.google.com/vertex-ai)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 **Benchmark, compare, and observe isolated workloads running on GKE Agent Sandbox.**
 
 Agent Sandbox Observatory is a Go-based benchmarking and observability platform for measuring sandbox lifecycle performance on Google Kubernetes Engine (GKE). It combines Google ADK for Go, Vertex AI Gemini, the upstream Kubernetes Agent Sandbox Go SDK, and a live web dashboard to make sandbox allocation, execution, pool capacity, and failures visible.
+
+<p align="center">
+  <img src="docs/assets/Cloud-Native%20AI%20Pipeline%20Harbor.png" alt="Cloud-Native AI Pipeline Harbor" width="100%">
+</p>
 
 [Architecture](#architecture) · [Dashboard](#observatory-dashboard) · [Benchmark results](#benchmark-results) · [Quick start](#quick-start) · [Kubernetes operations](#kubernetes-operations) · [Terraform](#google-cloud-and-terraform) · [Documentation](#documentation)
 
@@ -25,6 +36,8 @@ Cold-starting an isolated environment for every agent task can add substantial l
 - **Isolation-first runtime** — run the deterministic Go hello-world workload inside isolated sandbox Pods; optionally exercise the ADK + Vertex AI flow.
 
 ## Architecture
+
+The diagram below details the interaction flow between the cloud-native pipeline components shown in the harbor overview:
 
 ```mermaid
 flowchart TD
