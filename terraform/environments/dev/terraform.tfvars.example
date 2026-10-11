@@ -1,0 +1,13 @@
+# Copy to terraform.tfvars and populate with your environment values before running terraform plan.
+project_id                      = "your-gcp-project-id"
+region                          = "us-central1"
+cluster_name                    = "adk-sandbox-autopilot"
+network_name                    = "adk-sandbox-vpc"
+subnet_name                     = "adk-sandbox-subnet"
+artifact_registry_repository_id = "adk-sandbox"
+k8s_namespace                   = "agent-sandbox"
+agent_ksa_name                  = "adk-agent-ksa"
+agent_gsa_account_id            = "adk-sandbox-agent"
+gke_release_channel             = "RAPID"
+gke_min_master_version          = "1.36.4-gke.2046000"
+deletion_protection             = false
