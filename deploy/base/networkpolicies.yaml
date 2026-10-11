@@ -1,0 +1,159 @@
+# 1. Namespace-wide default-deny for both Ingress and Egress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: agent-sandbox
+  labels:
+    app.kubernetes.io/part-of: adk-gke-sandbox-go
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# 2. Strict isolation for untrusted Go sandbox runtime pods:
+#    - Ingress: ONLY TCP 8888 from sandbox-router pods in agent-sandbox namespace.
+#    - Egress: NONE (blocks public internet, Kubernetes API server, GKE metadata server 169.254.169.254, and peer pods).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-pods-isolation
+  namespace: agent-sandbox
+  labels:
+    app.kubernetes.io/part-of: adk-gke-sandbox-go
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: sandbox-pod
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: sandbox-router
+      ports:
+        - protocol: TCP
+          port: 8888
+  egress: []
+---
+# 3. NetworkPolicy for sandbox-router pods:
+#    - Ingress: TCP 8080 ONLY from adk-agent pods; TCP 9090 for Managed Prometheus scraping; TCP 8081 for kubelet probes.
+#    - Egress: TCP 8888 to sandbox-pod; DNS (53) to kube-system; HTTPS (443) to Kubernetes API server for TokenReview.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-router-network-policy
+  namespace: agent-sandbox
+  labels:
+    app.kubernetes.io/part-of: adk-gke-sandbox-go
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: sandbox-router
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: adk-agent
+      ports:
+        - protocol: TCP
+          port: 8080
+    - ports:
+        - protocol: TCP
+          port: 9090
+        - protocol: TCP
+          port: 8081
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: sandbox-pod
+      ports:
+        - protocol: TCP
+          port: 8888
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+        - ipBlock:
+            cidr: 169.254.20.10/32
+        - ipBlock:
+            cidr: 169.254.169.254/32
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.169.254/32
+      ports:
+        - protocol: TCP
+          port: 443
+---
+# 4. NetworkPolicy for adk-agent pods:
+#    - Ingress: TCP 9090 for Managed Prometheus scraping.
+#    - Egress: TCP 8080 to sandbox-router; DNS (53) to kube-system, NodeLocal DNSCache, and Cloud DNS; GKE Workload Identity metadata server; HTTPS (443) to K8s API and Vertex AI.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: adk-agent-network-policy
+  namespace: agent-sandbox
+  labels:
+    app.kubernetes.io/part-of: adk-gke-sandbox-go
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: adk-agent
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 9090
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: sandbox-router
+      ports:
+        - protocol: TCP
+          port: 8080
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+        - ipBlock:
+            cidr: 169.254.20.10/32
+        - ipBlock:
+            cidr: 169.254.169.254/32
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 169.254.169.254/32
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 988
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.169.254/32
+      ports:
+        - protocol: TCP
+          port: 443

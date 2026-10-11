@@ -1,0 +1,35 @@
+apiVersion: monitoring.googleapis.com/v1
+kind: PodMonitoring
+metadata:
+  name: adk-agent-monitoring
+  namespace: agent-sandbox
+  labels:
+    app.kubernetes.io/name: adk-agent
+    app.kubernetes.io/part-of: adk-gke-sandbox-go
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: adk-agent
+      app.kubernetes.io/component: adk-agent
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.googleapis.com/v1
+kind: PodMonitoring
+metadata:
+  name: sandbox-router-monitoring
+  namespace: agent-sandbox
+  labels:
+    app.kubernetes.io/name: sandbox-router
+    app.kubernetes.io/part-of: adk-gke-sandbox-go
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sandbox-router
+      app.kubernetes.io/component: sandbox-router
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s

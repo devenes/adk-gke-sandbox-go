@@ -1,0 +1,84 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: adk-agent-sandbox-claimer
+  namespace: agent-sandbox
+  labels:
+    app.kubernetes.io/part-of: adk-gke-sandbox-go
+rules:
+  - apiGroups: ["extensions.agents.x-k8s.io"]
+    resources: ["sandboxclaims"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  - apiGroups: ["agents.x-k8s.io"]
+    resources: ["sandboxes"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: adk-agent-sandbox-claimer
+  namespace: agent-sandbox
+  labels:
+    app.kubernetes.io/part-of: adk-gke-sandbox-go
+subjects:
+  - kind: ServiceAccount
+    name: adk-agent-ksa
+    namespace: agent-sandbox
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: adk-agent-sandbox-claimer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sandbox-router-authz-delegator
+  labels:
+    app.kubernetes.io/part-of: adk-gke-sandbox-go
+rules:
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sandbox-router-authz-delegator
+  labels:
+    app.kubernetes.io/part-of: adk-gke-sandbox-go
+subjects:
+  - kind: ServiceAccount
+    name: sandbox-router-ksa
+    namespace: agent-sandbox
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: sandbox-router-authz-delegator
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sandbox-router-cache-reader
+  namespace: agent-sandbox
+  labels:
+    app.kubernetes.io/part-of: adk-gke-sandbox-go
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sandbox-router-cache-reader
+  namespace: agent-sandbox
+  labels:
+    app.kubernetes.io/part-of: adk-gke-sandbox-go
+subjects:
+  - kind: ServiceAccount
+    name: sandbox-router-ksa
+    namespace: agent-sandbox
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: sandbox-router-cache-reader

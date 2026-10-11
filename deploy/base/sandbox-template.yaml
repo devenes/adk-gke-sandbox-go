@@ -1,0 +1,117 @@
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: go-runtime-template
+  namespace: agent-sandbox
+  labels:
+    app.kubernetes.io/name: go-sandbox-runtime
+    app.kubernetes.io/component: sandbox-pod
+    app.kubernetes.io/part-of: adk-gke-sandbox-go
+spec:
+  service: true
+  networkPolicyManagement: Unmanaged
+  envVarsInjectionPolicy: Disallowed
+  podTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: go-sandbox-runtime
+        app.kubernetes.io/component: sandbox-pod
+        app.kubernetes.io/part-of: adk-gke-sandbox-go
+        sandbox.gke.io/template: go-runtime-template
+    spec:
+      runtimeClassName: gvisor
+      nodeSelector:
+        sandbox.gke.io/runtime: gvisor
+      tolerations:
+        - key: "sandbox.gke.io/runtime"
+          value: "gvisor"
+          effect: "NoSchedule"
+      serviceAccountName: sandbox-runtime-ksa
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: go-runtime
+          image: us-central1-docker.pkg.dev/PROJECT_ID/adk-sandbox/sandbox-runtime:v0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8888
+              protocol: TCP
+          env:
+            - name: SANDBOX_RUNTIME_LISTEN_ADDR
+              value: ":8888"
+            - name: SANDBOX_RUNTIME_WORKSPACE_DIR
+              value: "/tmp/sandbox-workspace"
+            - name: SANDBOX_RUNTIME_GO_BINARY
+              value: "/usr/local/go/bin/go"
+            - name: SANDBOX_RUNTIME_DEFAULT_TIMEOUT
+              value: "15s"
+            - name: SANDBOX_RUNTIME_MAX_TIMEOUT
+              value: "60s"
+            - name: GOPROXY
+              value: "off"
+            - name: GONOSUMDB
+              value: "*"
+            - name: GOTOOLCHAIN
+              value: "local"
+            - name: CGO_ENABLED
+              value: "0"
+            - name: GOCACHE
+              value: "/tmp/gocache"
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+              ephemeral-storage: "1Gi"
+            limits:
+              cpu: "1000m"
+              memory: "2Gi"
+              ephemeral-storage: "2Gi"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: workspace
+              mountPath: /tmp/sandbox-workspace
+            - name: gocache
+              mountPath: /tmp/gocache
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: workspace
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: gocache
+          emptyDir:
+            sizeLimit: 512Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
