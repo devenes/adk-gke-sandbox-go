@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agent Sandbox Observatory — GKE Agent Sandbox Telemetry & Benchmark Lab</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Telemetry Header -->
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <rect x="2" y="2" width="20" height="20" rx="5" stroke="currentColor" stroke-width="1.8" />
+            <path d="M7 12h3l2-4 2 8 2-4h1" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title-row">
+            <h1 class="brand-title">Agent Sandbox Observatory</h1>
+            <span class="version-pill">GKE Autopilot • v1beta1</span>
+          </div>
+          <p class="brand-subtitle" id="headerClusterMeta">
+            Connecting to GKE cluster...
+          </p>
+        </div>
+      </div>
+
+      <div class="topbar-status">
+        <div class="status-chip" id="clusterHealthChip" title="Kubernetes API & Sandbox Router status">
+          <span class="status-dot" id="clusterHealthDot"></span>
+          <span id="clusterHealthLabel">CHECKING</span>
+        </div>
+
+        <div class="status-chip sse-chip" id="sseStatusChip" title="Real-time 1s Server-Sent Events stream">
+          <span class="pulse-dot" id="ssePulseDot"></span>
+          <span id="sseStatusLabel">SSE CONNECTING</span>
+        </div>
+
+        <div class="warmpool-quick-chip" id="headerWarmPoolChip" title="Warm Pool Ready / Desired Replicas">
+          <span class="chip-k">WARM POOL</span>
+          <strong class="chip-v" id="headerWarmPoolVal">- / -</strong>
+        </div>
+
+        <button type="button" class="btn btn-ghost btn-sm" id="btnRefreshCluster" title="Force immediate Kubernetes cluster inspection">
+          Refresh K8s
+        </button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnHeaderLaunchLab">
+          Launch Benchmark
+        </button>
+      </div>
+    </header>
+
+    <!-- Primary Navigation Bar -->
+    <nav class="nav-tabs" aria-label="Observatory Views">
+      <button type="button" class="nav-tab active" data-view="overview" id="tab-overview">
+        <span class="tab-idx">01</span> Overview
+      </button>
+      <button type="button" class="nav-tab" data-view="lab" id="tab-lab">
+        <span class="tab-idx">02</span> Benchmark Lab
+      </button>
+      <button type="button" class="nav-tab" data-view="live" id="tab-live">
+        <span class="tab-idx">03</span> Live Run &amp; Stages
+        <span class="nav-badge hidden" id="navLiveBadge">RUNNING</span>
+      </button>
+      <button type="button" class="nav-tab" data-view="explorer" id="tab-explorer">
+        <span class="tab-idx">04</span> Sandbox Explorer
+        <span class="nav-count" id="navSandboxCount">0</span>
+      </button>
+      <button type="button" class="nav-tab" data-view="history" id="tab-history">
+        <span class="tab-idx">05</span> History &amp; Comparison
+        <span class="nav-count" id="navHistoryCount">0</span>
+      </button>
+      <button type="button" class="nav-tab" data-view="observability" id="tab-observability">
+        <span class="tab-idx">06</span> Events &amp; Observability
+      </button>
+    </nav>
+
+    <!-- Active Benchmark Banner (shown globally when a run is active) -->
+    <section class="active-run-banner hidden" id="globalActiveBanner" aria-live="polite">
+      <div class="banner-left">
+        <span class="pulse-dot emerald"></span>
+        <div>
+          <strong id="bannerRunTitle">Benchmark Running</strong>
+          <span class="banner-meta" id="bannerRunMeta"></span>
+        </div>
+      </div>
+      <div class="banner-progress-wrap">
+        <div class="banner-progress-bar">
+          <div class="banner-progress-fill" id="bannerProgressFill" style="width: 0%"></div>
+        </div>
+        <span class="banner-progress-text" id="bannerProgressText">0 / 0 completed</span>
+      </div>
+      <div class="banner-actions">
+        <button type="button" class="btn btn-secondary btn-xs" id="btnBannerInspect">View Live Telemetry</button>
+        <button type="button" class="btn btn-danger btn-xs" id="btnBannerCancel">Cancel Run</button>
+      </div>
+    </section>
+
+    <!-- Main Content Views -->
+    <main class="main-workspace">
+      <!-- VIEW 1: OVERVIEW -->
+      <section class="view-panel active" id="view-overview">
+        <div class="kpi-grid-4" id="overviewTopCards">
+          <!-- Populated dynamically by app.js -->
+        </div>
+
+        <!-- Mutually Exclusive Sandbox Lifecycle Breakdown -->
+        <div class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Kubernetes Sandbox Lifecycle State Breakdown</h2>
+              <p class="panel-subtitle">
+                Mutually exclusive, non-overlapping partition of all <code>sandboxes.agents.x-k8s.io</code> resources in namespace <code id="overviewNsCode">agent-sandbox</code>
+              </p>
+            </div>
+            <div class="inline-scaler">
+              <label for="quickWarmScaleInput">Warm Pool Target:</label>
+              <input type="number" id="quickWarmScaleInput" min="0" max="25" value="5" class="input-sm" />
+              <button type="button" class="btn btn-secondary btn-xs" id="btnQuickWarmScale">Scale Pool</button>
+            </div>
+          </div>
+
+          <div class="stacked-bar-container" id="sandboxStateStackedBar"></div>
+          <div class="lifecycle-state-grid" id="sandboxStateCards"></div>
+        </div>
+
+        <div class="split-grid-2">
+          <!-- Bottleneck Diagnosis & Warm vs Cold Architecture -->
+          <div class="panel-card">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Warm Pool vs. Cold Start Telemetry &amp; Bottleneck Diagnosis</h2>
+                <p class="panel-subtitle">Empirical comparison of allocation pathways and resolved scaling bottlenecks</p>
+              </div>
+              <button type="button" class="btn btn-ghost btn-xs" id="btnOverviewGoCompare">Compare Runs &rarr;</button>
+            </div>
+            <div id="overviewArchitectureComparison"></div>
+          </div>
+
+          <!-- Recent Benchmark Runs Summary -->
+          <div class="panel-card">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Recent Benchmark Runs</h2>
+                <p class="panel-subtitle">Click any run to inspect per-stage latencies and individual agent sandboxes</p>
+              </div>
+              <button type="button" class="btn btn-primary btn-xs" id="btnOverviewNewRun">+ New Benchmark</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table compact" id="overviewRunsTable">
+                <thead>
+                  <tr>
+                    <th>Run ID / Title</th>
+                    <th>Strategy</th>
+                    <th>Scale</th>
+                    <th>Success</th>
+                    <th>Claim p50</th>
+                    <th>E2E p50</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="overviewRunsTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: BENCHMARK LAB -->
+      <section class="view-panel" id="view-lab">
+        <div class="lab-grid">
+          <form class="panel-card lab-form" id="benchmarkForm">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Benchmark &amp; Load Simulation Controls</h2>
+                <p class="panel-subtitle">Configure agent task volume, allocation strategy, worker pool concurrency, and warm-pool capacity</p>
+              </div>
+              <span class="tag tag-emerald">Real GKE Execution</span>
+            </div>
+
+            <!-- 1. Agent Count Presets -->
+            <div class="form-group">
+              <label class="form-label">1. Total Agent Tasks to Execute <span class="label-hint">(Required preset: 1, 2, 5, 10, 25, 50, or 100)</span></label>
+              <div class="preset-button-group" id="agentCountPresets">
+                <button type="button" class="preset-btn" data-agents="1">1 Agent</button>
+                <button type="button" class="preset-btn" data-agents="2">2 Agents</button>
+                <button type="button" class="preset-btn" data-agents="5">5 Agents</button>
+                <button type="button" class="preset-btn active" data-agents="10">10 Agents</button>
+                <button type="button" class="preset-btn" data-agents="25">25 Agents</button>
+                <button type="button" class="preset-btn" data-agents="50">50 Agents</button>
+                <button type="button" class="preset-btn" data-agents="100">100 Agents</button>
+              </div>
+            </div>
+
+            <!-- 2. Allocation Strategy -->
+            <div class="form-group">
+              <label class="form-label">2. Sandbox Allocation Strategy</label>
+              <div class="strategy-cards" id="strategyCards">
+                <label class="strategy-card selected" data-strategy="warm-pool">
+                  <input type="radio" name="strategy" value="warm-pool" checked />
+                  <div class="strategy-card-head">
+                    <span class="tag tag-emerald">WARM POOL</span>
+                    <code>go-runtime-warmpool</code>
+                  </div>
+                  <p class="strategy-desc">
+                    Allocates pre-warmed pods via <code>SandboxClaim</code>. Sub-second handoff while warm capacity is available; controller replenishes pool in background when burst exceeds pool size.
+                  </p>
+                </label>
+
+                <label class="strategy-card" data-strategy="cold-start">
+                  <input type="radio" name="strategy" value="cold-start" />
+                  <div class="strategy-card-head">
+                    <span class="tag tag-cyan">COLD START</span>
+                    <code>go-runtime-coldpool</code>
+                  </div>
+                  <p class="strategy-desc">
+                    Routes claims through a zero-replica pool referencing <code>go-runtime-template</code>. Forces fresh Kubernetes Pod creation, scheduling, and container startup on every task.
+                  </p>
+                </label>
+
+                <label class="strategy-card" data-strategy="mixed">
+                  <input type="radio" name="strategy" value="mixed" />
+                  <div class="strategy-card-head">
+                    <span class="tag tag-indigo">MIXED (50 / 50)</span>
+                    <code>warm + cold</code>
+                  </div>
+                  <p class="strategy-desc">
+                    Alternates odd tasks onto <code>go-runtime-warmpool</code> and even tasks onto <code>go-runtime-coldpool</code> within the same run for direct head-to-head latency comparison.
+                  </p>
+                </label>
+              </div>
+            </div>
+
+            <!-- 3. Bounded Concurrency & Warm Pool Target -->
+            <div class="form-row-2">
+              <div class="form-group">
+                <label class="form-label" for="labConcurrencyInput">
+                  3. Max Concurrent Workers <span class="label-hint">(1 &ndash; 50 simultaneous claims)</span>
+                </label>
+                <div class="slider-input-group">
+                  <input type="range" id="labConcurrencySlider" min="1" max="50" value="10" />
+                  <input type="number" id="labConcurrencyInput" min="1" max="50" value="10" class="input-sm" />
+                </div>
+                <p class="field-help">Bounds in-flight Kubernetes claims &amp; sandbox router streams; remaining tasks queue cleanly.</p>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="labWarmPoolInput">
+                  4. Pre-Run Warm Pool Target Replicas <span class="label-hint">(0 &ndash; 25 pods)</span>
+                </label>
+                <div class="slider-input-group">
+                  <input type="range" id="labWarmPoolSlider" min="0" max="25" value="5" />
+                  <input type="number" id="labWarmPoolInput" min="0" max="25" value="5" class="input-sm" />
+                </div>
+                <p class="field-help">Updates <code>SandboxWarmPool/go-runtime-warmpool</code> <code>spec.replicas</code> before starting.</p>
+              </div>
+            </div>
+
+            <!-- 5. Execution Mode & Timeouts -->
+            <div class="form-row-3">
+              <div class="form-group">
+                <label class="form-label" for="labModeSelect">5. Execution Workload Mode</label>
+                <select id="labModeSelect" class="select-input">
+                  <option value="sandbox-only" selected>Deterministic Go Hello-World (Sandbox-Only)</option>
+                  <option value="end-to-end">ADK Agent + Vertex AI Gemini 2.5 Flash (End-to-End)</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="labReadyTimeout">Provisioning Ready Timeout (s)</label>
+                <input type="number" id="labReadyTimeout" min="5" max="300" value="180" class="select-input" />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="labExecTimeout">Code Execution Timeout (s)</label>
+                <input type="number" id="labExecTimeout" min="5" max="60" value="30" class="select-input" />
+              </div>
+            </div>
+
+            <div class="form-row-2">
+              <div class="form-group">
+                <label class="form-label" for="labTitleInput">Optional Run Label / Notes</label>
+                <input type="text" id="labTitleInput" placeholder="e.g. Warm Pool Replenishment Stress Test" class="select-input" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="labStaggerInput">Worker Launch Stagger (ms)</label>
+                <input type="number" id="labStaggerInput" min="0" max="5000" value="0" class="select-input" />
+              </div>
+            </div>
+
+            <div class="form-Error hidden" id="labFormError"></div>
+
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary btn-lg" id="btnStartBenchmark">
+                Start Live Benchmark Run
+              </button>
+              <button type="button" class="btn btn-danger btn-lg hidden" id="btnLabCancelBenchmark">
+                Cancel Active Run
+              </button>
+            </div>
+          </form>
+
+          <!-- Capacity & Behavior Advisor Side Panel -->
+          <div class="lab-sidebar">
+            <div class="panel-card">
+              <div class="panel-header">
+                <h2 class="panel-title">Workload &amp; Capacity Advisor</h2>
+              </div>
+              <div id="labCapacityAdvisor"></div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-header">
+                <h2 class="panel-title">Quick Scenario Presets</h2>
+              </div>
+              <div class="quick-preset-list">
+                <button type="button" class="quick-scenario-btn" data-preset="smoke-warm">
+                  <strong>1. Warm Pool Instant Claim (5 Agents, C=5)</strong>
+                  <span>Demonstrates 100% pre-warmed allocation when Tasks &le; Warm Pool Ready (5).</span>
+                </button>
+                <button type="button" class="quick-scenario-btn" data-preset="smoke-cold">
+                  <strong>2. Pure Cold Start Baseline (5 Agents, C=5)</strong>
+                  <span>Demonstrates on-demand Pod creation via <code>go-runtime-coldpool</code> without warm pool.</span>
+                </button>
+                <button type="button" class="quick-scenario-btn" data-preset="mixed-10">
+                  <strong>3. Head-to-Head Mixed (10 Agents, C=10)</strong>
+                  <span>5 Warm + 5 Cold tasks concurrently in a single run.</span>
+                </button>
+                <button type="button" class="quick-scenario-btn" data-preset="burst-25">
+                  <strong>4. Pool Depletion &amp; Replenishment (25 Agents, C=10)</strong>
+                  <span>First wave consumes warm pool; subsequent waves measure replenishment under load.</span>
+                </button>
+                <button type="button" class="quick-scenario-btn" data-preset="scale-100">
+                  <strong>5. High-Volume 100-Agent Scale Test (100 Agents, C=25)</strong>
+                  <span>Executes 100 isolated Go sandboxes across 4 bounded waves of 25 concurrent workers.</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: LIVE RUN & STAGES -->
+      <section class="view-panel" id="view-live">
+        <div class="panel-card">
+          <div class="live-header-bar">
+            <div class="live-run-selector-wrap">
+              <label for="liveRunSelector" class="form-label">Inspect Benchmark Run:</label>
+              <select id="liveRunSelector" class="select-input"></select>
+            </div>
+            <div class="live-header-meta" id="liveRunHeaderMeta"></div>
+          </div>
+
+          <!-- 10 Live Counters -->
+          <div class="counters-grid-10" id="liveCountersGrid"></div>
+        </div>
+
+        <div class="split-grid-2">
+          <!-- Real-Time 1s Timeline SVG Chart -->
+          <div class="panel-card">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Real-Time Concurrency &amp; Pool Depletion Timeline (1s Resolution)</h2>
+                <p class="panel-subtitle">In-flight Provisioning, Executing, Completed tasks &amp; available Warm Pool sandboxes</p>
+              </div>
+            </div>
+            <div class="chart-container" id="liveTimelineChart"></div>
+          </div>
+
+          <!-- Stage Latency Breakdown SVG Chart -->
+          <div class="panel-card">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Lifecycle Stage Latency Percentiles (p50 / p95 / p99)</h2>
+                <p class="panel-subtitle">Independent phase timings (ms) across Queue, Claim/Provision, Compile+Run, and Cleanup</p>
+              </div>
+            </div>
+            <div class="chart-container" id="liveStageLatencyChart"></div>
+          </div>
+        </div>
+
+        <!-- Individual Agent Tasks Table -->
+        <div class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Per-Agent Sandbox Execution &amp; 12-Stage Lifecycle Table</h2>
+              <p class="panel-subtitle">Click any task row to open the 12-stage timestamp waterfall, executed Go code, stdout, and K8s pod metadata</p>
+            </div>
+            <div class="filter-bar">
+              <select id="taskStatusFilter" class="select-input select-sm">
+                <option value="all">All Statuses</option>
+                <option value="running">Active (Provisioning / Executing)</option>
+                <option value="queued">Queued</option>
+                <option value="success">Succeeded</option>
+                <option value="failed">Failed / Canceled</option>
+              </select>
+              <select id="taskLaunchFilter" class="select-input select-sm">
+                <option value="all">All Launch Types</option>
+                <option value="warm">Warm Pool Only</option>
+                <option value="cold">Cold Start Only</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table" id="liveTasksTable">
+              <thead>
+                <tr>
+                  <th>Task ID</th>
+                  <th>Status</th>
+                  <th>Launch</th>
+                  <th>Sandbox Resource</th>
+                  <th>Backing Pod / Node</th>
+                  <th>Queue Wait</th>
+                  <th>Claim / Provision</th>
+                  <th>Compile &amp; Run</th>
+                  <th>Cleanup</th>
+                  <th>Total E2E</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="liveTasksTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: SANDBOX EXPLORER -->
+      <section class="view-panel" id="view-explorer">
+        <!-- Warm Pools & Templates Inventory -->
+        <div class="kpi-grid-3" id="explorerPoolsAndTemplates"></div>
+
+        <!-- Live Sandboxes, Claims & Pods Inventory -->
+        <div class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Live Kubernetes Sandbox, Claim &amp; Pod Inventory</h2>
+              <p class="panel-subtitle">Real-time objects in namespace <code>agent-sandbox</code> &mdash; click any resource for full K8s conditions, events, and <code>kubectl</code> commands</p>
+            </div>
+            <div class="filter-bar">
+              <select id="explorerStateFilter" class="select-input select-sm">
+                <option value="all">All Lifecycle States</option>
+                <option value="warm-idle">Warm Pool Ready (Available)</option>
+                <option value="claimed-warm">Claimed (Warm-Backed)</option>
+                <option value="claimed-cold">Claimed (Cold-Started)</option>
+                <option value="replenishing">Warm Pool Replenishing</option>
+                <option value="provisioning-cold">Provisioning (Cold)</option>
+              </select>
+              <select id="explorerLaunchFilter" class="select-input select-sm">
+                <option value="all">All Origins (Warm + Cold)</option>
+                <option value="warm">Warm Pool Origin</option>
+                <option value="cold">Cold Start Origin</option>
+              </select>
+              <input type="search" id="explorerSearchInput" placeholder="Filter by sandbox, claim, pod, node..." class="input-sm search-input" />
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table" id="explorerSandboxesTable">
+              <thead>
+                <tr>
+                  <th>Sandbox Name</th>
+                  <th>Lifecycle State</th>
+                  <th>Origin</th>
+                  <th>Active Claim</th>
+                  <th>Backing Pod</th>
+                  <th>Pod Phase / IP</th>
+                  <th>GKE Node</th>
+                  <th>Task / Run Label</th>
+                  <th>Age</th>
+                  <th>Inspect</th>
+                </tr>
+              </thead>
+              <tbody id="explorerSandboxesTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 5: HISTORY & COMPARISON -->
+      <section class="view-panel" id="view-history">
+        <div class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Benchmark Run Comparison Engine</h2>
+              <p class="panel-subtitle">Compare Warm Pool vs. Cold Start or Pre-Fix Baseline vs. Post-Fix runs across p50, p95, p99 latencies and success rates</p>
+            </div>
+          </div>
+
+          <div class="compare-selectors">
+            <div class="compare-select-box">
+              <label for="compareLeftSelect" class="form-label">Baseline Run (Run A):</label>
+              <select id="compareLeftSelect" class="select-input"></select>
+            </div>
+            <div class="compare-vs-badge">VS</div>
+            <div class="compare-select-box">
+              <label for="compareRightSelect" class="form-label">Candidate Run (Run B):</label>
+              <select id="compareRightSelect" class="select-input"></select>
+            </div>
+          </div>
+
+          <div id="comparisonSummaryContainer"></div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Persisted Benchmark Ledger</h2>
+              <p class="panel-subtitle">Stored in <code>data/benchmark-history.json</code> (persists across browser refreshes &amp; server restarts)</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="historyRunsTable">
+              <thead>
+                <tr>
+                  <th>Run ID</th>
+                  <th>Title / Scenario</th>
+                  <th>Strategy</th>
+                  <th>Mode</th>
+                  <th>Scale (Tasks / C)</th>
+                  <th>Success Rate</th>
+                  <th>Warm / Cold</th>
+                  <th>Provision p50 / p95</th>
+                  <th>E2E p50 / p95 / p99</th>
+                  <th>Throughput</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="historyRunsTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 6: EVENTS & OBSERVABILITY -->
+      <section class="view-panel" id="view-observability">
+        <div class="split-grid-2">
+          <div class="panel-card">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Benchmark Lifecycle Event Stream</h2>
+                <p class="panel-subtitle">Real-time task claim, execution, scaling, and completion events</p>
+              </div>
+            </div>
+            <div class="event-feed" id="obsBenchmarkEvents"></div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Kubernetes Namespace Events (<code>agent-sandbox</code>)</h2>
+                <p class="panel-subtitle">Live Kubernetes controller events for Sandbox, SandboxClaim, SandboxWarmPool &amp; Pod</p>
+              </div>
+            </div>
+            <div class="event-feed" id="obsK8sEvents"></div>
+          </div>
+        </div>
+
+        <div class="split-grid-2">
+          <!-- CLI & kubectl Verification Commands -->
+          <div class="panel-card">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Direct <code>kubectl</code> &amp; CLI Verification Commands</h2>
+                <p class="panel-subtitle">Verify every dashboard metric directly against the live GKE cluster</p>
+              </div>
+            </div>
+            <div class="cli-command-list" id="obsKubectlCommands"></div>
+          </div>
+
+          <!-- Cloud Monitoring & Live Prometheus Metrics -->
+          <div class="panel-card">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Google Cloud Monitoring &amp; Prometheus Metrics</h2>
+                <p class="panel-subtitle">Live metrics scraped from <code>/metrics</code> and exported to Google Cloud Managed Service for Prometheus</p>
+              </div>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnRefreshMetrics">Scrape /metrics</button>
+            </div>
+            <div id="obsMonitoringLinks"></div>
+            <pre class="code-block metrics-preview" id="obsPrometheusPreview">Loading /metrics...</pre>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Slide-Out Modal Detail Drawer (Native <dialog closedby="any"> with light-dismiss fallback) -->
+  <dialog id="detailDrawer" class="detail-drawer" closedby="any" aria-labelledby="drawerTitle">
+    <div class="drawer-inner">
+      <header class="drawer-header">
+        <div>
+          <span class="tag" id="drawerBadge">DETAIL</span>
+          <h2 class="drawer-title" id="drawerTitle">Resource Inspector</h2>
+          <p class="drawer-subtitle" id="drawerSubtitle"></p>
+        </div>
+        <form method="dialog">
+          <button type="submit" class="btn btn-ghost btn-sm" aria-label="Close Inspector">Esc &times;</button>
+        </form>
+      </header>
+      <div class="drawer-body" id="drawerBody"></div>
+    </div>
+  </dialog>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
