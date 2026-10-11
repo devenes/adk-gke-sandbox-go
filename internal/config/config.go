@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/joho/godotenv"
 )
 
 const (
@@ -19,6 +21,7 @@ const (
 	ConnectivityInClusterService = "in-cluster-service"
 
 	PlaceholderProjectID = "your-gcp-project-id"
+	DefaultDotenvPath    = ".env"
 )
 
 // Config holds the runtime configuration for the ADK agent and sandbox execution adapter.
@@ -30,6 +33,7 @@ type Config struct {
 	SandboxMode      string
 	SandboxNamespace string
 	WarmPoolName     string
+	ColdPoolName     string
 	TemplateName     string
 
 	Connectivity        string
@@ -40,6 +44,9 @@ type Config struct {
 	RouterTokenFile     string
 	RouterBearerToken   string
 
+	KubeQPS   float32
+	KubeBurst int
+
 	ClaimTTL            time.Duration
 	ExecutionTimeout    time.Duration
 	MaxExecutionTimeout time.Duration
@@ -49,41 +56,83 @@ type Config struct {
 	MaxSourceBytes int
 	MaxOutputBytes int
 
-	MetricsListenAddr string
-	LogLevel          string
-	LogFormat         string
+	MetricsListenAddr     string
+	ObservatoryListenAddr string
+	BenchmarkStorePath    string
+	LogLevel              string
+	LogFormat             string
 }
 
 // Default returns a Config populated with safe, conservative defaults.
 func Default() Config {
 	return Config{
-		Location:            "us-central1",
-		GeminiModel:         "gemini-2.5-flash",
-		SandboxMode:         ModeSDK,
-		SandboxNamespace:    "agent-sandbox",
-		WarmPoolName:        "go-runtime-warmpool",
-		TemplateName:        "go-runtime-template",
-		Connectivity:        ConnectivityDirect,
-		RouterURL:           "http://sandbox-router-svc.agent-sandbox.svc.cluster.local:8080",
-		ServerPort:          8888,
-		DisablePodIPRouting: true,
-		RouterAudience:      "sandbox-router",
-		ClaimTTL:            5 * time.Minute,
-		ExecutionTimeout:    15 * time.Second,
-		MaxExecutionTimeout: 60 * time.Second,
-		CleanupTimeout:      30 * time.Second,
-		SandboxReadyTimeout: 60 * time.Second,
-		MaxSourceBytes:      64 * 1024, // 64 KiB
-		MaxOutputBytes:      32 * 1024, // 32 KiB
-		MetricsListenAddr:   ":9090",
-		LogLevel:            "INFO",
-		LogFormat:           "json",
+		Location:              "us-central1",
+		GeminiModel:           "gemini-2.5-flash",
+		SandboxMode:           ModeSDK,
+		SandboxNamespace:      "agent-sandbox",
+		WarmPoolName:          "go-runtime-warmpool",
+		ColdPoolName:          "go-runtime-coldpool",
+		TemplateName:          "go-runtime-template",
+		Connectivity:          ConnectivityDirect,
+		RouterURL:             "http://sandbox-router-svc.agent-sandbox.svc.cluster.local:8080",
+		ServerPort:            8888,
+		DisablePodIPRouting:   true,
+		RouterAudience:        "sandbox-router",
+		KubeQPS:               100,
+		KubeBurst:             200,
+		ClaimTTL:              5 * time.Minute,
+		ExecutionTimeout:      15 * time.Second,
+		MaxExecutionTimeout:   60 * time.Second,
+		CleanupTimeout:        30 * time.Second,
+		SandboxReadyTimeout:   60 * time.Second,
+		MaxSourceBytes:        64 * 1024, // 64 KiB
+		MaxOutputBytes:        32 * 1024, // 32 KiB
+		MetricsListenAddr:     ":9090",
+		ObservatoryListenAddr: ":8080",
+		BenchmarkStorePath:    "data/benchmark-history.json",
+		LogLevel:              "INFO",
+		LogFormat:             "json",
 	}
 }
 
-// FromEnv loads configuration from process environment variables and validates it.
+// FromEnv loads configuration from process environment variables and an optional local .env file
+// (explicit process environment variables take precedence over .env values).
 func FromEnv() (Config, error) {
-	return FromLookup(os.LookupEnv)
+	dotenvPath := DefaultDotenvPath
+	if customPath, ok := os.LookupEnv("ENV_FILE"); ok && strings.TrimSpace(customPath) != "" {
+		dotenvPath = strings.TrimSpace(customPath)
+	}
+	return FromEnvWithDotenv(dotenvPath, os.LookupEnv)
+}
+
+// FromEnvWithDotenv loads configuration using envLookup first and falls back to values parsed
+// from dotenvPath if the file exists. Missing dotenv files are ignored.
+func FromEnvWithDotenv(dotenvPath string, envLookup func(string) (string, bool)) (Config, error) {
+	var dotenvMap map[string]string
+	if trimmed := strings.TrimSpace(dotenvPath); trimmed != "" {
+		parsed, err := godotenv.Read(trimmed)
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				return Default(), fmt.Errorf("read dotenv file %q: %w", trimmed, err)
+			}
+		} else {
+			dotenvMap = parsed
+		}
+	}
+
+	return FromLookup(func(key string) (string, bool) {
+		if envLookup != nil {
+			if v, ok := envLookup(key); ok && strings.TrimSpace(v) != "" {
+				return v, true
+			}
+		}
+		if dotenvMap != nil {
+			if v, ok := dotenvMap[key]; ok && strings.TrimSpace(v) != "" {
+				return v, true
+			}
+		}
+		return "", false
+	})
 }
 
 // FromLookup loads configuration using the provided lookup function and validates it.
@@ -102,6 +151,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	getString("SANDBOX_MODE", &cfg.SandboxMode)
 	getString("SANDBOX_NAMESPACE", &cfg.SandboxNamespace)
 	getString("SANDBOX_WARM_POOL_NAME", &cfg.WarmPoolName)
+	getString("SANDBOX_COLD_POOL_NAME", &cfg.ColdPoolName)
 	getString("SANDBOX_TEMPLATE_NAME", &cfg.TemplateName)
 	getString("SANDBOX_CONNECTIVITY", &cfg.Connectivity)
 	getString("SANDBOX_ROUTER_URL", &cfg.RouterURL)
@@ -109,6 +159,8 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	getString("SANDBOX_ROUTER_TOKEN_FILE", &cfg.RouterTokenFile)
 	getString("SANDBOX_ROUTER_BEARER_TOKEN", &cfg.RouterBearerToken)
 	getString("METRICS_LISTEN_ADDR", &cfg.MetricsListenAddr)
+	getString("OBSERVATORY_LISTEN_ADDR", &cfg.ObservatoryListenAddr)
+	getString("BENCHMARK_STORE_PATH", &cfg.BenchmarkStorePath)
 	getString("LOG_LEVEL", &cfg.LogLevel)
 	getString("LOG_FORMAT", &cfg.LogFormat)
 
@@ -136,6 +188,17 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 
+	parseFloat32 := func(key string, target *float32) {
+		if v, ok := lookup(key); ok && strings.TrimSpace(v) != "" {
+			f, err := strconv.ParseFloat(strings.TrimSpace(v), 32)
+			if err != nil {
+				parseErrs = append(parseErrs, fmt.Errorf("invalid float for %s=%q: %w", key, v, err))
+				return
+			}
+			*target = float32(f)
+		}
+	}
+
 	parseDuration := func(key string, target *time.Duration) {
 		if v, ok := lookup(key); ok && strings.TrimSpace(v) != "" {
 			d, err := time.ParseDuration(strings.TrimSpace(v))
@@ -150,6 +213,8 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	parseInt("SANDBOX_SERVER_PORT", &cfg.ServerPort)
 	parseInt("MAX_SOURCE_BYTES", &cfg.MaxSourceBytes)
 	parseInt("MAX_OUTPUT_BYTES", &cfg.MaxOutputBytes)
+	parseInt("KUBE_CLIENT_BURST", &cfg.KubeBurst)
+	parseFloat32("KUBE_CLIENT_QPS", &cfg.KubeQPS)
 
 	parseBool("SANDBOX_DISABLE_POD_IP_ROUTING", &cfg.DisablePodIPRouting)
 
@@ -182,6 +247,9 @@ func (c Config) Validate() error {
 	}
 	if !IsValidDNSLabel(c.WarmPoolName) {
 		errs = append(errs, fmt.Errorf("SANDBOX_WARM_POOL_NAME %q is not a valid RFC 1123 DNS label", c.WarmPoolName))
+	}
+	if c.ColdPoolName != "" && !IsValidDNSLabel(c.ColdPoolName) {
+		errs = append(errs, fmt.Errorf("SANDBOX_COLD_POOL_NAME %q is not a valid RFC 1123 DNS label", c.ColdPoolName))
 	}
 	if !IsValidDNSLabel(c.TemplateName) {
 		errs = append(errs, fmt.Errorf("SANDBOX_TEMPLATE_NAME %q is not a valid RFC 1123 DNS label", c.TemplateName))
@@ -249,14 +317,32 @@ func (c Config) Validate() error {
 	return errors.Join(errs...)
 }
 
+// IsPlaceholderProjectID reports whether projectID is empty or a template placeholder.
+func IsPlaceholderProjectID(projectID string) bool {
+	switch strings.TrimSpace(projectID) {
+	case "", PlaceholderProjectID, "PROJECT_ID", "REPLACE_WITH_PROJECT_ID":
+		return true
+	default:
+		return false
+	}
+}
+
+// ValidateProjectID checks that ProjectID is set to a real, non-placeholder GCP project ID.
+func (c Config) ValidateProjectID() error {
+	if IsPlaceholderProjectID(c.ProjectID) {
+		return errors.New("GOOGLE_CLOUD_PROJECT must be set to a real GCP project ID (configure it in .env or export GOOGLE_CLOUD_PROJECT)")
+	}
+	return nil
+}
+
 // ValidateForVertex checks additional fields required when calling Gemini on Vertex AI.
 func (c Config) ValidateForVertex() error {
 	var errs []error
 	if err := c.Validate(); err != nil {
 		errs = append(errs, err)
 	}
-	if strings.TrimSpace(c.ProjectID) == "" || c.ProjectID == PlaceholderProjectID {
-		errs = append(errs, errors.New("GOOGLE_CLOUD_PROJECT must be set to a real GCP project ID for Vertex AI mode"))
+	if err := c.ValidateProjectID(); err != nil {
+		errs = append(errs, err)
 	}
 	if strings.TrimSpace(c.Location) == "" {
 		errs = append(errs, errors.New("GOOGLE_CLOUD_LOCATION must be set for Vertex AI mode"))
@@ -281,6 +367,7 @@ func (c Config) RedactedMap() map[string]any {
 		"sandbox_mode":                   c.SandboxMode,
 		"sandbox_namespace":              c.SandboxNamespace,
 		"sandbox_warm_pool_name":         c.WarmPoolName,
+		"sandbox_cold_pool_name":         c.ColdPoolName,
 		"sandbox_template_name":          c.TemplateName,
 		"sandbox_connectivity":           c.Connectivity,
 		"sandbox_router_url":             c.RouterURL,
@@ -289,6 +376,8 @@ func (c Config) RedactedMap() map[string]any {
 		"sandbox_router_audience":        c.RouterAudience,
 		"sandbox_router_token_file":      c.RouterTokenFile,
 		"router_bearer_token_set":        hasBearer,
+		"kube_client_qps":                c.KubeQPS,
+		"kube_client_burst":              c.KubeBurst,
 		"claim_ttl":                      c.ClaimTTL.String(),
 		"execution_timeout":              c.ExecutionTimeout.String(),
 		"max_execution_timeout":          c.MaxExecutionTimeout.String(),
@@ -297,6 +386,8 @@ func (c Config) RedactedMap() map[string]any {
 		"max_source_bytes":               c.MaxSourceBytes,
 		"max_output_bytes":               c.MaxOutputBytes,
 		"metrics_listen_addr":            c.MetricsListenAddr,
+		"observatory_listen_addr":        c.ObservatoryListenAddr,
+		"benchmark_store_path":           c.BenchmarkStorePath,
 		"log_level":                      c.LogLevel,
 		"log_format":                     c.LogFormat,
 	}

@@ -11,11 +11,12 @@ patches:
 
 images:
   - name: us-central1-docker.pkg.dev/PROJECT_ID/adk-sandbox/sandbox-runtime
-    newName: us-central1-docker.pkg.dev/your-gcp-project-id/adk-sandbox/sandbox-runtime
-    newTag: v0.1.0
+    newName: us-central1-docker.pkg.dev/PROJECT_ID/adk-sandbox/sandbox-runtime
+    newTag: latest
   - name: us-central1-docker.pkg.dev/PROJECT_ID/adk-sandbox/adk-agent
-    newName: us-central1-docker.pkg.dev/your-gcp-project-id/adk-sandbox/adk-agent
-    newTag: v0.1.0
+    newName: us-central1-docker.pkg.dev/PROJECT_ID/adk-sandbox/adk-agent
+    newTag: latest
   - name: registry.k8s.io/agent-sandbox/sandbox-router-go
-    newName: us-central1-docker.pkg.dev/your-gcp-project-id/adk-sandbox/sandbox-router-go
+    newName: us-central1-docker.pkg.dev/PROJECT_ID/adk-sandbox/sandbox-router-go
     newTag: v1.0.6
+
