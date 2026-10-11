@@ -88,13 +88,16 @@ func RunStage(ctx context.Context, cfg StageConfig, deps Dependencies) (results 
 		cfg.TaskCount = cfg.Concurrency
 	}
 	if cfg.TaskTimeout <= 0 {
-		cfg.TaskTimeout = 90 * time.Second
+		cfg.TaskTimeout = 120 * time.Second
 	}
 	if cfg.Mode == "" {
 		cfg.Mode = ModeEndToEnd
 	}
 	if cfg.Mode != ModeEndToEnd && cfg.Mode != ModeSandboxOnly {
 		return nil, 0, 0, 0, time.Time{}, time.Time{}, fmt.Errorf("unsupported mode %q (want %q or %q)", cfg.Mode, ModeEndToEnd, ModeSandboxOnly)
+	}
+	if cfg.Strategy == "" {
+		cfg.Strategy = StrategyWarmPool
 	}
 	if deps.ClaimFactory == nil {
 		return nil, 0, 0, 0, time.Time{}, time.Time{}, errors.New("ClaimFactory must not be nil")
@@ -112,8 +115,14 @@ func RunStage(ctx context.Context, cfg StageConfig, deps Dependencies) (results 
 		sandboxTracker inFlightTracker
 	)
 
+	type jobItem struct {
+		idx      int
+		queuedAt time.Time
+	}
+
+	acceptedAt := time.Now().UTC()
 	results = make([]TaskResult, cfg.TaskCount)
-	jobs := make(chan int)
+	jobs := make(chan jobItem)
 
 	var wg sync.WaitGroup
 	workerCount := min(cfg.Concurrency, cfg.TaskCount)
@@ -121,11 +130,14 @@ func RunStage(ctx context.Context, cfg StageConfig, deps Dependencies) (results 
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for idx := range jobs {
+			for item := range jobs {
 				taskTracker.enter()
-				res := executeSingleTask(ctx, cfg, idx+1, deps, &modelTracker, &sandboxTracker)
+				res := executeSingleTask(ctx, cfg, item.idx+1, acceptedAt, item.queuedAt, deps, &modelTracker, &sandboxTracker)
 				taskTracker.leave()
-				results[idx] = res
+				results[item.idx] = res
+				if cfg.OnTaskUpdate != nil {
+					cfg.OnTaskUpdate(res)
+				}
 			}
 		}()
 	}
@@ -142,16 +154,24 @@ dispatchLoop:
 				timer.Stop()
 				// Record remaining undispatched tasks as canceled so result count matches TaskCount.
 				for rem := i; rem < cfg.TaskCount; rem++ {
-					taskID := FormatTaskID(cfg.Concurrency, rem+1)
+					taskID := FormatTaskID(cfg.TaskCount, rem+1)
+					if cfg.TaskCount == cfg.Concurrency {
+						taskID = FormatTaskID(cfg.Concurrency, rem+1)
+					}
 					now := time.Now().UTC()
-					results[rem] = TaskResult{
+					canceledRes := TaskResult{
+						RunID:            cfg.RunID,
 						TaskID:           taskID,
 						StageConcurrency: cfg.Concurrency,
 						TaskIndex:        rem + 1,
 						Mode:             cfg.Mode,
+						Strategy:         cfg.Strategy,
 						ExpectedMessage:  ExpectedTaskMessage(taskID),
+						AcceptedAt:       acceptedAt,
+						QueuedAt:         now,
 						StartedAt:        now,
 						CompletedAt:      now,
+						ResultRecordedAt: now,
 						Success:          false,
 						FinalStatus:      "canceled",
 						FailureReason:    "context canceled before task dispatch",
@@ -159,12 +179,36 @@ dispatchLoop:
 						IsCanceled:       true,
 						ExitCode:         -1,
 					}
+					results[rem] = canceledRes
+					if cfg.OnTaskUpdate != nil {
+						cfg.OnTaskUpdate(canceledRes)
+					}
 				}
 				break dispatchLoop
 			case <-timer.C:
 			}
 		}
-		jobs <- i
+		queuedAt := time.Now().UTC()
+		if cfg.OnTaskUpdate != nil {
+			taskID := FormatTaskID(cfg.TaskCount, i+1)
+			if cfg.TaskCount == cfg.Concurrency {
+				taskID = FormatTaskID(cfg.Concurrency, i+1)
+			}
+			cfg.OnTaskUpdate(TaskResult{
+				RunID:            cfg.RunID,
+				TaskID:           taskID,
+				StageConcurrency: cfg.Concurrency,
+				TaskIndex:        i + 1,
+				Mode:             cfg.Mode,
+				Strategy:         cfg.Strategy,
+				ExpectedMessage:  ExpectedTaskMessage(taskID),
+				AcceptedAt:       acceptedAt,
+				QueuedAt:         queuedAt,
+				FinalStatus:      "queued",
+				ExitCode:         -1,
+			})
+		}
+		jobs <- jobItem{idx: i, queuedAt: queuedAt}
 	}
 	close(jobs)
 	wg.Wait()
@@ -173,40 +217,105 @@ dispatchLoop:
 	return results, taskTracker.max(), modelTracker.max(), sandboxTracker.max(), startedAt, completedAt, nil
 }
 
+func resolveTaskWarmPool(cfg StageConfig, taskIndex int) (poolName string, expectedLaunch string) {
+	warmPool := strings.TrimSpace(cfg.WarmPoolName)
+	if warmPool == "" {
+		warmPool = "go-runtime-warmpool"
+	}
+	coldPool := strings.TrimSpace(cfg.ColdPoolName)
+	if coldPool == "" {
+		coldPool = "go-runtime-coldpool"
+	}
+
+	switch cfg.Strategy {
+	case StrategyColdStart:
+		return coldPool, "cold"
+	case StrategyMixed:
+		if taskIndex%2 == 1 {
+			return warmPool, "warm"
+		}
+		return coldPool, "cold"
+	default:
+		return warmPool, "warm"
+	}
+}
+
 func executeSingleTask(
 	parentCtx context.Context,
 	cfg StageConfig,
 	taskIndex int,
+	acceptedAt, queuedAt time.Time,
 	deps Dependencies,
 	modelTracker *inFlightTracker,
 	sandboxTracker *inFlightTracker,
 ) TaskResult {
-	taskID := FormatTaskID(cfg.Concurrency, taskIndex)
+	taskID := FormatTaskID(cfg.TaskCount, taskIndex)
+	if cfg.TaskCount == cfg.Concurrency {
+		taskID = FormatTaskID(cfg.Concurrency, taskIndex)
+	}
 	expectedMsg := ExpectedTaskMessage(taskID)
 	startedAt := time.Now().UTC()
 	taskStart := time.Now()
+	queueWait := startedAt.Sub(queuedAt)
+	if queueWait < 0 {
+		queueWait = 0
+	}
+
+	targetPool, expectedLaunch := resolveTaskWarmPool(cfg, taskIndex)
 
 	res := TaskResult{
-		TaskID:           taskID,
-		StageConcurrency: cfg.Concurrency,
-		TaskIndex:        taskIndex,
-		Mode:             cfg.Mode,
-		ExpectedMessage:  expectedMsg,
-		StartedAt:        startedAt,
-		ExitCode:         -1,
+		RunID:               cfg.RunID,
+		TaskID:              taskID,
+		StageConcurrency:    cfg.Concurrency,
+		TaskIndex:           taskIndex,
+		Mode:                cfg.Mode,
+		Strategy:            cfg.Strategy,
+		LaunchType:          expectedLaunch,
+		WarmPoolName:        targetPool,
+		ExpectedMessage:     expectedMsg,
+		AcceptedAt:          acceptedAt,
+		QueuedAt:            queuedAt,
+		StartedAt:           startedAt,
+		QueueWaitDurationMs: durationMsPtr(queueWait),
+		FinalStatus:         "provisioning",
+		ExitCode:            -1,
+	}
+
+	if cfg.OnTaskUpdate != nil {
+		cfg.OnTaskUpdate(res)
 	}
 
 	taskCtx, cancel := context.WithTimeout(parentCtx, cfg.TaskTimeout)
 	defer cancel()
 
+	labels := map[string]string{
+		"app.kubernetes.io/managed-by": "agent-sandbox-observatory",
+		"observatory.adk.dev/task-id":  taskID,
+		"observatory.adk.dev/strategy": string(cfg.Strategy),
+		"observatory.adk.dev/mode":     string(cfg.Mode),
+	}
+	if cfg.RunID != "" {
+		labels["observatory.adk.dev/run-id"] = cfg.RunID
+	}
+
+	taskCtx = sandbox.WithClaimOptions(taskCtx, sandbox.ClaimRequestOptions{
+		WarmPoolName: targetPool,
+		Labels:       labels,
+		ReadyTimeout: cfg.ReadyTimeout,
+		MaxRetries:   cfg.MaxRetries,
+	})
+
 	obs := &taskObserver{
 		sandboxTracker: sandboxTracker,
+		baseTask:       res,
+		onUpdate:       cfg.OnTaskUpdate,
 	}
 
 	wrappedClaimFactory := obs.wrapClaimFactory(deps.ClaimFactory)
 	adapter, err := sandbox.NewAdapter(wrappedClaimFactory, deps.CleanupTimeout, deps.Recorder, deps.Logger)
 	if err != nil {
 		res.CompletedAt = startedAt.Add(time.Since(taskStart))
+		res.ResultRecordedAt = time.Now().UTC()
 		res.EndToEndDurationMs = roundMs(float64(time.Since(taskStart).Nanoseconds()) / 1e6)
 		res.FinalStatus = "error"
 		res.FailureReason = fmt.Sprintf("create sandbox adapter: %v", err)
@@ -214,11 +323,26 @@ func executeSingleTask(
 		res.IsSandboxError = true
 		return res
 	}
+	if cfg.ReadyTimeout > 0 {
+		adapter.SetReadyTimeout(cfg.ReadyTimeout)
+	}
+
+	policy := deps.Policy
+	if cfg.ReadyTimeout > 0 && policy.ProvisioningTimeout <= 0 {
+		policy.ProvisioningTimeout = cfg.ReadyTimeout
+	}
+	if cfg.ExecTimeout > 0 {
+		policy.DefaultTimeout = cfg.ExecTimeout
+		if policy.MaxTimeout < cfg.ExecTimeout {
+			policy.MaxTimeout = cfg.ExecTimeout
+		}
+	}
 
 	wrappedExec := obs.wrapExecutor(adapter)
-	execSvc, err := execution.NewService(wrappedExec, deps.Policy, deps.Recorder, deps.Logger)
+	execSvc, err := execution.NewService(wrappedExec, policy, deps.Recorder, deps.Logger)
 	if err != nil {
 		res.CompletedAt = startedAt.Add(time.Since(taskStart))
+		res.ResultRecordedAt = time.Now().UTC()
 		res.EndToEndDurationMs = roundMs(float64(time.Since(taskStart).Nanoseconds()) / 1e6)
 		res.FinalStatus = "error"
 		res.FailureReason = fmt.Sprintf("create execution service: %v", err)
@@ -238,6 +362,7 @@ func executeSingleTask(
 		adkAgent, _, err = agent.NewAgent(obsLLM, execSvc)
 		if err != nil {
 			res.CompletedAt = startedAt.Add(time.Since(taskStart))
+			res.ResultRecordedAt = time.Now().UTC()
 			res.EndToEndDurationMs = roundMs(float64(time.Since(taskStart).Nanoseconds()) / 1e6)
 			res.FinalStatus = "error"
 			res.FailureReason = fmt.Sprintf("create ADK agent: %v", err)
@@ -263,16 +388,21 @@ func executeSingleTask(
 	case ModeSandboxOnly:
 		source := DeterministicHelloSource(expectedMsg)
 		_, runErr = execSvc.Execute(taskCtx, execution.Request{
-			Source: source,
+			Source:  source,
+			Timeout: cfg.ExecTimeout,
 		})
 	}
 
 	totalDur := time.Since(taskStart)
 	res.CompletedAt = startedAt.Add(totalDur)
+	res.ResultRecordedAt = time.Now().UTC()
 	res.EndToEndDurationMs = roundMs(float64(totalDur.Nanoseconds()) / 1e6)
 
 	obs.populateTaskResult(&res)
 	evaluateTaskOutcome(&res, taskCtx.Err(), runErr)
+	if deps.Recorder != nil {
+		deps.Recorder.RecordBenchmarkTask(string(res.Strategy), res.LaunchType, res.FinalStatus)
+	}
 	return res
 }
 
@@ -471,6 +601,8 @@ func (o *observedLLM) snapshot() (int, time.Duration, error) {
 
 type taskObserver struct {
 	sandboxTracker *inFlightTracker
+	baseTask       TaskResult
+	onUpdate       func(TaskResult)
 
 	mu               sync.Mutex
 	attempts         int
@@ -498,11 +630,46 @@ func (o *taskObserver) wrapClaimFactory(base sandbox.ClaimFactory) sandbox.Claim
 		o.mu.Lock()
 		o.hasProvisionDur = true
 		o.provisionDur += elapsed
+		provDur := o.provisionDur
 		o.mu.Unlock()
 
 		if err != nil {
 			return nil, err
 		}
+
+		if o.onUpdate != nil {
+			snap := o.baseTask
+			snap.FinalStatus = "executing"
+			snap.ClaimName = sb.ClaimName()
+			snap.SandboxName = sb.SandboxName()
+			snap.ProvisioningDurationMs = durationMsPtr(provDur)
+			if mp, ok := sb.(sandbox.MetadataProvider); ok {
+				meta := mp.ClaimMetadata()
+				if meta.LaunchType != "" {
+					snap.LaunchType = meta.LaunchType
+				}
+				if meta.WarmPoolName != "" {
+					snap.WarmPoolName = meta.WarmPoolName
+				}
+				snap.PodName = meta.PodName
+				snap.PodIP = meta.PodIP
+				snap.NodeName = meta.NodeName
+				if !meta.ClaimRequestedAt.IsZero() {
+					t := meta.ClaimRequestedAt
+					snap.ClaimRequestedAt = &t
+				}
+				snap.ClaimCreatedAt = meta.ClaimCreatedAt
+				snap.PodScheduledAt = meta.PodScheduledAt
+				snap.ContainerReadyAt = meta.ContainerReadyAt
+				snap.SandboxReadyAt = meta.SandboxReadyAt
+				if !meta.ClaimFulfilledAt.IsZero() {
+					t := meta.ClaimFulfilledAt
+					snap.ClaimFulfilledAt = &t
+				}
+			}
+			o.onUpdate(snap)
+		}
+
 		return &observedClaimedSandbox{
 			base: sb,
 			obs:  o,
@@ -536,6 +703,46 @@ func (o *taskObserver) populateTaskResult(res *TaskResult) {
 	res.Stage = string(o.lastResult.Stage)
 	res.ClaimName = o.lastResult.ClaimName
 	res.SandboxName = o.lastResult.SandboxName
+	if o.lastResult.LaunchType != "" {
+		res.LaunchType = o.lastResult.LaunchType
+	} else if res.SandboxName != "" && res.ClaimName != "" {
+		if res.SandboxName == res.ClaimName {
+			res.LaunchType = "cold"
+		} else {
+			res.LaunchType = "warm"
+		}
+	}
+	if o.lastResult.WarmPoolName != "" {
+		res.WarmPoolName = o.lastResult.WarmPoolName
+	}
+	res.PodName = o.lastResult.PodName
+	res.PodIP = o.lastResult.PodIP
+	res.NodeName = o.lastResult.NodeName
+	res.ClaimRequestedAt = o.lastResult.ClaimRequestedAt
+	res.ClaimCreatedAt = o.lastResult.ClaimCreatedAt
+	res.PodScheduledAt = o.lastResult.PodScheduledAt
+	res.ContainerReadyAt = o.lastResult.ContainerReadyAt
+	res.SandboxReadyAt = o.lastResult.SandboxReadyAt
+	res.ClaimFulfilledAt = o.lastResult.ClaimFulfilledAt
+	res.ExecStartedAt = o.lastResult.ExecStartedAt
+	res.ExecCompletedAt = o.lastResult.ExecCompletedAt
+	res.CleanupCompletedAt = o.lastResult.CleanupCompletedAt
+
+	if res.LaunchType == "cold" {
+		if res.ClaimCreatedAt != nil && res.PodScheduledAt != nil {
+			d := res.PodScheduledAt.Sub(*res.ClaimCreatedAt)
+			if d >= 0 {
+				res.PodScheduleDurationMs = durationMsPtr(d)
+			}
+		}
+		if res.PodScheduledAt != nil && res.ContainerReadyAt != nil {
+			d := res.ContainerReadyAt.Sub(*res.PodScheduledAt)
+			if d >= 0 {
+				res.ContainerInitDurationMs = durationMsPtr(d)
+			}
+		}
+	}
+
 	res.CleanupSucceeded = o.cleanupSucceeded
 	if o.cleanupErr != nil {
 		res.IsCleanupFailure = true
@@ -563,6 +770,13 @@ func (o *taskObserver) populateTaskResult(res *TaskResult) {
 type observedClaimedSandbox struct {
 	base sandbox.ClaimedSandbox
 	obs  *taskObserver
+}
+
+func (s *observedClaimedSandbox) ClaimMetadata() sandbox.ClaimMetadata {
+	if mp, ok := s.base.(sandbox.MetadataProvider); ok {
+		return mp.ClaimMetadata()
+	}
+	return sandbox.ClaimMetadata{}
 }
 
 func (s *observedClaimedSandbox) ClaimName() string {

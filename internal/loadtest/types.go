@@ -12,26 +12,63 @@ const (
 	ModeSandboxOnly Mode = "sandbox-only"
 )
 
-// StageConfig configures a single concurrency stage of the load test.
+// Strategy selects how sandboxes are allocated for tasks in a benchmark run.
+type Strategy string
+
+const (
+	// StrategyWarmPool claims sandboxes from the pre-warmed SandboxWarmPool (go-runtime-warmpool).
+	StrategyWarmPool Strategy = "warm-pool"
+	// StrategyColdStart claims sandboxes from the 0-replica SandboxWarmPool (go-runtime-coldpool), forcing direct cold Sandbox creation.
+	StrategyColdStart Strategy = "cold-start"
+	// StrategyMixed alternates tasks between warm-pool and cold-start under identical concurrency.
+	StrategyMixed Strategy = "mixed"
+)
+
+// StageConfig configures a single concurrency stage of the load test or Observatory benchmark run.
 type StageConfig struct {
-	StageNumber int
-	Concurrency int
-	TaskCount   int
-	TaskTimeout time.Duration
-	Stagger     time.Duration
-	Mode        Mode
+	RunID        string
+	StageNumber  int
+	Concurrency  int
+	TaskCount    int
+	TaskTimeout  time.Duration
+	ReadyTimeout time.Duration
+	ExecTimeout  time.Duration
+	Stagger      time.Duration
+	Mode         Mode
+	Strategy     Strategy
+	WarmPoolName string
+	ColdPoolName string
+	MaxRetries   int
+	OnTaskUpdate func(TaskResult) `json:"-"`
 }
 
-// TaskResult captures the complete structured outcome and timing breakdown of one load-test task.
+// TaskResult captures the complete structured outcome and 12-stage lifecycle timing breakdown of one benchmark task.
 type TaskResult struct {
-	TaskID           string `json:"task_id"`
-	StageConcurrency int    `json:"stage_concurrency"`
-	TaskIndex        int    `json:"task_index"`
-	Mode             Mode   `json:"mode"`
-	ExpectedMessage  string `json:"expected_message"`
+	RunID            string   `json:"run_id,omitempty"`
+	TaskID           string   `json:"task_id"`
+	StageConcurrency int      `json:"stage_concurrency"`
+	TaskIndex        int      `json:"task_index"`
+	Mode             Mode     `json:"mode"`
+	Strategy         Strategy `json:"strategy,omitempty"`
+	LaunchType       string   `json:"launch_type,omitempty"`
+	WarmPoolName     string   `json:"warm_pool_name,omitempty"`
+	ExpectedMessage  string   `json:"expected_message"`
 
-	StartedAt   time.Time `json:"started_at"`
-	CompletedAt time.Time `json:"completed_at"`
+	// 12-stage lifecycle timestamps.
+	AcceptedAt         time.Time  `json:"accepted_at,omitempty"`
+	QueuedAt           time.Time  `json:"queued_at,omitempty"`
+	StartedAt          time.Time  `json:"started_at"`
+	ClaimRequestedAt   *time.Time `json:"claim_requested_at,omitempty"`
+	ClaimCreatedAt     *time.Time `json:"claim_created_at,omitempty"`
+	PodScheduledAt     *time.Time `json:"pod_scheduled_at,omitempty"`
+	ContainerReadyAt   *time.Time `json:"container_ready_at,omitempty"`
+	SandboxReadyAt     *time.Time `json:"sandbox_ready_at,omitempty"`
+	ClaimFulfilledAt   *time.Time `json:"claim_fulfilled_at,omitempty"`
+	ExecStartedAt      *time.Time `json:"exec_started_at,omitempty"`
+	ExecCompletedAt    *time.Time `json:"exec_completed_at,omitempty"`
+	CompletedAt        time.Time  `json:"completed_at"`
+	ResultRecordedAt   time.Time  `json:"result_recorded_at,omitempty"`
+	CleanupCompletedAt *time.Time `json:"cleanup_completed_at,omitempty"`
 
 	Success          bool   `json:"success"`
 	FinalStatus      string `json:"final_status"`
@@ -49,9 +86,12 @@ type TaskResult struct {
 	IsCleanupFailure bool   `json:"is_cleanup_failure,omitempty"`
 
 	EndToEndDurationMs      float64  `json:"end_to_end_duration_ms"`
+	QueueWaitDurationMs     *float64 `json:"queue_wait_duration_ms,omitempty"`
 	ModelDurationMs         *float64 `json:"model_duration_ms,omitempty"`
 	SandboxTotalDurationMs  *float64 `json:"sandbox_total_duration_ms,omitempty"`
 	ProvisioningDurationMs  *float64 `json:"provisioning_duration_ms,omitempty"`
+	PodScheduleDurationMs   *float64 `json:"pod_schedule_duration_ms,omitempty"`
+	ContainerInitDurationMs *float64 `json:"container_init_duration_ms,omitempty"`
 	CodeExecutionDurationMs *float64 `json:"code_execution_duration_ms,omitempty"`
 	CleanupDurationMs       *float64 `json:"cleanup_duration_ms,omitempty"`
 
@@ -66,19 +106,24 @@ type TaskResult struct {
 	Stage            string `json:"stage,omitempty"`
 	ClaimName        string `json:"claim_name,omitempty"`
 	SandboxName      string `json:"sandbox_name,omitempty"`
+	PodName          string `json:"pod_name,omitempty"`
+	PodIP            string `json:"pod_ip,omitempty"`
+	NodeName         string `json:"node_name,omitempty"`
 	CleanupSucceeded bool   `json:"cleanup_succeeded"`
 	AgentResponse    string `json:"agent_response,omitempty"`
 }
 
 // LatencySummary summarizes a latency distribution in milliseconds.
 type LatencySummary struct {
-	Available bool    `json:"available"`
-	Count     int     `json:"count"`
-	MinMs     float64 `json:"min_ms,omitempty"`
-	AvgMs     float64 `json:"avg_ms,omitempty"`
-	P50Ms     float64 `json:"p50_ms,omitempty"`
-	P95Ms     float64 `json:"p95_ms,omitempty"`
-	MaxMs     float64 `json:"max_ms,omitempty"`
+	Available      bool    `json:"available"`
+	Count          int     `json:"count"`
+	MinMs          float64 `json:"min_ms,omitempty"`
+	AvgMs          float64 `json:"avg_ms,omitempty"`
+	P50Ms          float64 `json:"p50_ms,omitempty"`
+	P95Ms          float64 `json:"p95_ms,omitempty"`
+	P99Ms          float64 `json:"p99_ms,omitempty"`
+	MaxMs          float64 `json:"max_ms,omitempty"`
+	SampleSizeNote string  `json:"sample_size_note,omitempty"`
 }
 
 // ErrorBreakdown categorizes all failures observed during a stage.
@@ -145,12 +190,15 @@ type ClusterSnapshot struct {
 
 // StageReport holds the complete metrics, cluster snapshots, and per-task results for one stage.
 type StageReport struct {
-	StageNumber int    `json:"stage_number"`
-	Mode        Mode   `json:"mode"`
-	Concurrency int    `json:"concurrency"`
-	Requested   int    `json:"requested_tasks"`
-	TaskTimeout string `json:"task_timeout"`
-	Stagger     string `json:"stagger"`
+	RunID          string   `json:"run_id,omitempty"`
+	StageNumber    int      `json:"stage_number"`
+	Mode           Mode     `json:"mode"`
+	Strategy       Strategy `json:"strategy,omitempty"`
+	Concurrency    int      `json:"concurrency"`
+	Requested      int      `json:"requested_tasks"`
+	WarmPoolTarget int      `json:"warm_pool_target,omitempty"`
+	TaskTimeout    string   `json:"task_timeout"`
+	Stagger        string   `json:"stagger"`
 
 	StartedAt   time.Time `json:"started_at"`
 	CompletedAt time.Time `json:"completed_at"`
@@ -162,18 +210,24 @@ type StageReport struct {
 
 	SuccessfulTasks int     `json:"successful_tasks"`
 	FailedTasks     int     `json:"failed_tasks"`
+	CanceledTasks   int     `json:"canceled_tasks"`
+	WarmTasks       int     `json:"warm_tasks"`
+	ColdTasks       int     `json:"cold_tasks"`
 	SuccessRate     float64 `json:"success_rate"`
 	SuccessRatePct  float64 `json:"success_rate_pct"`
 
 	OriginalAttemptsTotal int `json:"original_attempts_total"`
 	RetryAttemptsTotal    int `json:"retry_attempts_total"`
 
-	EndToEndLatencyAll     LatencySummary `json:"end_to_end_latency_all_ms"`
-	EndToEndLatencySuccess LatencySummary `json:"end_to_end_latency_success_ms"`
-	ModelLatency           LatencySummary `json:"model_latency_ms"`
-	ProvisioningLatency    LatencySummary `json:"sandbox_provisioning_latency_ms"`
-	CodeExecutionLatency   LatencySummary `json:"code_execution_latency_ms"`
-	CleanupLatency         LatencySummary `json:"sandbox_cleanup_latency_ms"`
+	EndToEndLatencyAll      LatencySummary `json:"end_to_end_latency_all_ms"`
+	EndToEndLatencySuccess  LatencySummary `json:"end_to_end_latency_success_ms"`
+	QueueWaitLatency        LatencySummary `json:"queue_wait_latency_ms"`
+	ModelLatency            LatencySummary `json:"model_latency_ms"`
+	ProvisioningLatency     LatencySummary `json:"sandbox_provisioning_latency_ms"`
+	WarmProvisioningLatency LatencySummary `json:"warm_provisioning_latency_ms"`
+	ColdProvisioningLatency LatencySummary `json:"cold_provisioning_latency_ms"`
+	CodeExecutionLatency    LatencySummary `json:"code_execution_latency_ms"`
+	CleanupLatency          LatencySummary `json:"sandbox_cleanup_latency_ms"`
 
 	Errors               ErrorBreakdown     `json:"errors"`
 	RouterDelta          RouterMetricsDelta `json:"router_metrics_delta"`

@@ -20,6 +20,7 @@ import (
 	"github.com/devenes/adk-gke-sandbox-go/internal/loadtest"
 	"github.com/devenes/adk-gke-sandbox-go/internal/logging"
 	"github.com/devenes/adk-gke-sandbox-go/internal/metrics"
+	"github.com/devenes/adk-gke-sandbox-go/internal/observatory"
 	"github.com/devenes/adk-gke-sandbox-go/internal/sandbox"
 	"google.golang.org/adk/v2/model"
 )
@@ -29,20 +30,28 @@ const defaultExpectedContext = ""
 func main() {
 	var (
 		concurrency     int
+		tasksCount      int
 		stagesCSV       string
 		taskTimeout     time.Duration
+		readyTimeout    time.Duration
+		execTimeout     time.Duration
 		stagger         time.Duration
 		modeStr         string
+		strategyStr     string
 		outputPath      string
 		appendOutput    bool
 		expectedContext string
 	)
 
-	flag.IntVar(&concurrency, "concurrency", 10, "Number of simultaneously active tasks for a single stage")
+	flag.IntVar(&concurrency, "concurrency", 10, "Number of simultaneously active worker tasks")
+	flag.IntVar(&tasksCount, "tasks", 0, "Total number of agent tasks to execute (defaults to -concurrency when 0)")
 	flag.StringVar(&stagesCSV, "stages", "", "Optional comma-separated sequential concurrency stages (e.g. 10,25,50); overrides -concurrency when set")
-	flag.DurationVar(&taskTimeout, "timeout", 90*time.Second, "Per-task execution deadline")
+	flag.DurationVar(&taskTimeout, "timeout", 180*time.Second, "Per-task overall deadline")
+	flag.DurationVar(&readyTimeout, "ready-timeout", 120*time.Second, "Per-task sandbox claim provisioning/readiness deadline")
+	flag.DurationVar(&execTimeout, "exec-timeout", 30*time.Second, "Per-task Go compilation and execution deadline")
 	flag.DurationVar(&stagger, "stagger", 0, "Optional delay between task launches (default 0 for burst test)")
 	flag.StringVar(&modeStr, "mode", string(loadtest.ModeEndToEnd), "Load test mode: end-to-end | sandbox-only")
+	flag.StringVar(&strategyStr, "strategy", string(loadtest.StrategyWarmPool), "Allocation strategy: warm-pool | cold-start | mixed")
 	flag.StringVar(&outputPath, "output", "loadtest-results.json", "Path for the JSON results file")
 	flag.BoolVar(&appendOutput, "append-output", false, "Append executed stage(s) to an existing JSON results file if present")
 	flag.StringVar(&expectedContext, "expected-context", defaultExpectedContext, "Expected Kubernetes context name to verify before running (optional; empty skips context name check)")
@@ -51,6 +60,14 @@ func main() {
 	mode := loadtest.Mode(strings.TrimSpace(modeStr))
 	if mode != loadtest.ModeEndToEnd && mode != loadtest.ModeSandboxOnly {
 		fmt.Fprintf(os.Stderr, "invalid -mode=%q (supported: %q, %q)\n", modeStr, loadtest.ModeEndToEnd, loadtest.ModeSandboxOnly)
+		os.Exit(2)
+	}
+
+	strategy := loadtest.Strategy(strings.TrimSpace(strategyStr))
+	switch strategy {
+	case loadtest.StrategyWarmPool, loadtest.StrategyColdStart, loadtest.StrategyMixed:
+	default:
+		fmt.Fprintf(os.Stderr, "invalid -strategy=%q (supported: warm-pool, cold-start, mixed)\n", strategyStr)
 		os.Exit(2)
 	}
 
@@ -65,17 +82,28 @@ func main() {
 		fmt.Fprintf(os.Stderr, "configuration error: %v\n", err)
 		os.Exit(1)
 	}
+	if readyTimeout > 0 {
+		cfg.SandboxReadyTimeout = readyTimeout
+	}
+	if execTimeout > 0 {
+		cfg.ExecutionTimeout = execTimeout
+		if cfg.MaxExecutionTimeout < execTimeout {
+			cfg.MaxExecutionTimeout = execTimeout
+		}
+	}
 	if mode == loadtest.ModeEndToEnd {
 		if err := cfg.ValidateForVertex(); err != nil {
 			fmt.Fprintf(os.Stderr, "Vertex AI configuration error: %v\n", err)
 			os.Exit(1)
 		}
+	} else if config.IsPlaceholderProjectID(cfg.ProjectID) {
+		cfg.ProjectID = ""
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	if err := runLoadTestSuite(ctx, cfg, stageConcurrencies, taskTimeout, stagger, mode, outputPath, appendOutput, expectedContext); err != nil {
+	if err := runLoadTestSuite(ctx, cfg, stageConcurrencies, tasksCount, taskTimeout, readyTimeout, execTimeout, stagger, mode, strategy, outputPath, appendOutput, expectedContext); err != nil {
 		fmt.Fprintf(os.Stderr, "load test error: %v\n", err)
 		os.Exit(1)
 	}
@@ -110,9 +138,13 @@ func runLoadTestSuite(
 	ctx context.Context,
 	cfg config.Config,
 	stageConcurrencies []int,
+	explicitTasksCount int,
 	taskTimeout time.Duration,
+	readyTimeout time.Duration,
+	execTimeout time.Duration,
 	stagger time.Duration,
 	mode loadtest.Mode,
+	strategy loadtest.Strategy,
 	outputPath string,
 	appendOutput bool,
 	expectedContext string,
@@ -121,7 +153,7 @@ func runLoadTestSuite(
 	if err != nil {
 		return fmt.Errorf("preflight cluster verification failed: %w", err)
 	}
-	fmt.Fprintf(os.Stderr, "Verified Kubernetes context=%s namespace=%s mode=%s\n", verifiedCtx, cfg.SandboxNamespace, mode)
+	fmt.Fprintf(os.Stderr, "Verified Kubernetes context=%s namespace=%s mode=%s strategy=%s\n", verifiedCtx, cfg.SandboxNamespace, mode, strategy)
 
 	// If running outside the cluster with the default in-cluster router URL and no bearer token,
 	// start a self-cleaning kubectl port-forward and mint a short-lived ServiceAccount token in memory.
@@ -150,12 +182,13 @@ func runLoadTestSuite(
 	quietLogger := logging.New(io.Discard, "ERROR", cfg.LogFormat)
 	recorder := metrics.NewRecorder(nil)
 	policy := execution.Policy{
-		DefaultTimeout: cfg.ExecutionTimeout,
-		MaxTimeout:     cfg.MaxExecutionTimeout,
-		MaxSourceBytes: cfg.MaxSourceBytes,
-		MaxOutputBytes: cfg.MaxOutputBytes,
-		MaxArgs:        16,
-		MaxArgBytes:    1024,
+		DefaultTimeout:      cfg.ExecutionTimeout,
+		MaxTimeout:          cfg.MaxExecutionTimeout,
+		ProvisioningTimeout: cfg.SandboxReadyTimeout,
+		MaxSourceBytes:      cfg.MaxSourceBytes,
+		MaxOutputBytes:      cfg.MaxOutputBytes,
+		MaxArgs:             16,
+		MaxArgBytes:         1024,
 	}
 
 	claimFactory, err := sandbox.NewSDKClaimFactory(ctx, cfg)
@@ -175,8 +208,12 @@ func runLoadTestSuite(
 
 	for idx, c := range stageConcurrencies {
 		stageNum := len(suite.Stages) + 1
-		fmt.Fprintf(os.Stderr, "\n=== Stage %d (mode=%s, concurrency=%d, timeout=%s, stagger=%s) ===\n",
-			stageNum, mode, c, taskTimeout, stagger)
+		taskCount := c
+		if explicitTasksCount > 0 && len(stageConcurrencies) == 1 {
+			taskCount = explicitTasksCount
+		}
+		fmt.Fprintf(os.Stderr, "\n=== Stage %d (mode=%s, strategy=%s, tasks=%d, concurrency=%d, timeout=%s, stagger=%s) ===\n",
+			stageNum, mode, strategy, taskCount, c, taskTimeout, stagger)
 
 		preSnap, snapErr := loadtest.CaptureClusterSnapshot(ctx, cfg.SandboxNamespace, cfg.WarmPoolName)
 		if snapErr != nil {
@@ -192,12 +229,19 @@ func runLoadTestSuite(
 		}
 
 		stageCfg := loadtest.StageConfig{
-			StageNumber: stageNum,
-			Concurrency: c,
-			TaskCount:   c,
-			TaskTimeout: taskTimeout,
-			Stagger:     stagger,
-			Mode:        mode,
+			RunID:        fmt.Sprintf("cli-%d-s%d", time.Now().Unix(), stageNum),
+			StageNumber:  stageNum,
+			Concurrency:  c,
+			TaskCount:    taskCount,
+			TaskTimeout:  taskTimeout,
+			ReadyTimeout: readyTimeout,
+			ExecTimeout:  execTimeout,
+			Stagger:      stagger,
+			Mode:         mode,
+			Strategy:     strategy,
+			WarmPoolName: cfg.WarmPoolName,
+			ColdPoolName: cfg.ColdPoolName,
+			MaxRetries:   1,
 		}
 
 		tasks, maxIF, maxModelIF, maxSandboxIF, startedAt, completedAt, runErr := loadtest.RunStage(ctx, stageCfg, loadtest.Dependencies{
@@ -238,6 +282,50 @@ func runLoadTestSuite(
 		suite.Stages = append(suite.Stages, stageRep)
 		printStageSummary(os.Stderr, stageRep)
 
+		if obsStore, stErr := observatory.NewStore(cfg.BenchmarkStorePath); stErr == nil {
+			runStatus := "completed"
+			if stageRep.FailedTasks > 0 && stageRep.SuccessfulTasks == 0 {
+				runStatus = "failed"
+			}
+			var tps float64
+			if stageRep.WallClockMs > 0 {
+				tps = float64(stageRep.SuccessfulTasks) / (stageRep.WallClockMs / 1000.0)
+			}
+			repCopy := stageRep
+			doneTime := completedAt
+			_ = obsStore.Upsert(&observatory.BenchmarkRun{
+				ID:                    fmt.Sprintf("cli-%s-%da-c%d-%s", startedAt.Format("150405"), taskCount, c, strategy),
+				Title:                 fmt.Sprintf("CLI: %d Agents • %s • Concurrency %d (%s)", taskCount, strategy, c, mode),
+				Source:                "cli",
+				Status:                runStatus,
+				Strategy:              strategy,
+				Mode:                  mode,
+				RequestedAgents:       taskCount,
+				Concurrency:           c,
+				WarmPoolTarget:        preSnap.WarmPoolDesired,
+				ReadyTimeoutSec:       int(readyTimeout.Seconds()),
+				ExecTimeoutSec:        int(execTimeout.Seconds()),
+				StaggerMs:             int(stagger.Milliseconds()),
+				AcceptedAt:            startedAt,
+				StartedAt:             startedAt,
+				CompletedAt:           &doneTime,
+				ElapsedMs:             stageRep.WallClockMs,
+				ThroughputTasksPerSec: tps,
+				Counters: observatory.LiveCounters{
+					Requested:   stageRep.Requested,
+					Started:     stageRep.Requested,
+					Completed:   stageRep.Requested,
+					Succeeded:   stageRep.SuccessfulTasks,
+					Failed:      stageRep.FailedTasks,
+					Canceled:    stageRep.CanceledTasks,
+					WarmClaimed: stageRep.WarmTasks,
+					ColdClaimed: stageRep.ColdTasks,
+				},
+				Report: &repCopy,
+				Tasks:  tasks,
+			})
+		}
+
 		if stageRep.StopEscalation {
 			suite.StoppedEarly = true
 			suite.StoppedEarlyReason = fmt.Sprintf("Stage %d (concurrency=%d, mode=%s) triggered stop gate: %s",
@@ -265,9 +353,17 @@ func needsLocalPortForward(cfg config.Config) bool {
 }
 
 func loadExistingSuiteIfRequested(path string, appendOutput bool, cfg config.Config, clusterCtx string) loadtest.SuiteReport {
+	projectID := strings.TrimSpace(cfg.ProjectID)
+	if config.IsPlaceholderProjectID(projectID) {
+		if ctxProj, _, _, ok := observatory.ParseGKEContextName(clusterCtx); ok {
+			projectID = ctxProj
+		} else {
+			projectID = ""
+		}
+	}
 	base := loadtest.SuiteReport{
 		GeneratedAt:      time.Now().UTC(),
-		ProjectID:        cfg.ProjectID,
+		ProjectID:        projectID,
 		Location:         cfg.Location,
 		GeminiModel:      cfg.GeminiModel,
 		ClusterContext:   clusterCtx,

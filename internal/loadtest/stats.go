@@ -10,7 +10,7 @@ import (
 	"github.com/devenes/adk-gke-sandbox-go/internal/execution"
 )
 
-// SummarizeLatencies computes min, avg, p50, p95, and max in milliseconds from a slice of samples.
+// SummarizeLatencies computes min, avg, p50, p95, p99, and max in milliseconds from a slice of samples.
 func SummarizeLatencies(samples []float64) LatencySummary {
 	if len(samples) == 0 {
 		return LatencySummary{Available: false, Count: 0}
@@ -24,14 +24,21 @@ func SummarizeLatencies(samples []float64) LatencySummary {
 		sum += v
 	}
 
+	note := ""
+	if len(sorted) < 10 {
+		note = fmt.Sprintf("small sample (n=%d < 10); p95/p99 reflect sample maximum", len(sorted))
+	}
+
 	return LatencySummary{
-		Available: true,
-		Count:     len(sorted),
-		MinMs:     roundMs(sorted[0]),
-		AvgMs:     roundMs(sum / float64(len(sorted))),
-		P50Ms:     roundMs(percentileSorted(sorted, 0.50)),
-		P95Ms:     roundMs(percentileSorted(sorted, 0.95)),
-		MaxMs:     roundMs(sorted[len(sorted)-1]),
+		Available:      true,
+		Count:          len(sorted),
+		MinMs:          roundMs(sorted[0]),
+		AvgMs:          roundMs(sum / float64(len(sorted))),
+		P50Ms:          roundMs(percentileSorted(sorted, 0.50)),
+		P95Ms:          roundMs(percentileSorted(sorted, 0.95)),
+		P99Ms:          roundMs(percentileSorted(sorted, 0.99)),
+		MaxMs:          roundMs(sorted[len(sorted)-1]),
+		SampleSizeNote: note,
 	}
 }
 
@@ -119,13 +126,19 @@ func AggregateStage(
 	var (
 		allE2E     []float64
 		successE2E []float64
+		queueMs    []float64
 		modelMs    []float64
 		provMs     []float64
+		warmProvMs []float64
+		coldProvMs []float64
 		execMs     []float64
 		cleanupMs  []float64
 
 		succeeded        int
 		failed           int
+		canceled         int
+		warmTasks        int
+		coldTasks        int
 		originalAttempts int
 		retryAttempts    int
 		errBreakdown     ErrorBreakdown
@@ -136,11 +149,26 @@ func AggregateStage(
 		originalAttempts += t.OriginalAttempts
 		retryAttempts += t.RetryAttempts
 
+		if t.QueueWaitDurationMs != nil {
+			queueMs = append(queueMs, *t.QueueWaitDurationMs)
+		}
 		if t.ModelDurationMs != nil {
 			modelMs = append(modelMs, *t.ModelDurationMs)
 		}
 		if t.ProvisioningDurationMs != nil {
 			provMs = append(provMs, *t.ProvisioningDurationMs)
+			switch t.LaunchType {
+			case "warm":
+				warmProvMs = append(warmProvMs, *t.ProvisioningDurationMs)
+			case "cold":
+				coldProvMs = append(coldProvMs, *t.ProvisioningDurationMs)
+			}
+		}
+		switch t.LaunchType {
+		case "warm":
+			warmTasks++
+		case "cold":
+			coldTasks++
 		}
 		if t.CodeExecutionDurationMs != nil {
 			execMs = append(execMs, *t.CodeExecutionDurationMs)
@@ -164,6 +192,7 @@ func AggregateStage(
 			errBreakdown.TimeoutErrors++
 		}
 		if t.IsCanceled {
+			canceled++
 			errBreakdown.CancellationErrors++
 		}
 		if t.IsAuthError {
@@ -227,39 +256,57 @@ func AggregateStage(
 	}
 	cleanupVerifiedClean := len(remainingClaims) == 0 && errBreakdown.CleanupFailures == 0
 
+	strategy := cfg.Strategy
+	if strategy == "" {
+		strategy = StrategyWarmPool
+	}
+	wpTarget := 0
+	if preCluster != nil {
+		wpTarget = preCluster.WarmPoolDesired
+	}
+
 	rep := StageReport{
-		StageNumber:            cfg.StageNumber,
-		Mode:                   cfg.Mode,
-		Concurrency:            cfg.Concurrency,
-		Requested:              cfg.TaskCount,
-		TaskTimeout:            cfg.TaskTimeout.String(),
-		Stagger:                cfg.Stagger.String(),
-		StartedAt:              startedAt,
-		CompletedAt:            completedAt,
-		WallClockMs:            roundMs(float64(completedAt.Sub(startedAt).Nanoseconds()) / 1e6),
-		MaxInFlight:            maxInFlight,
-		MaxModelInFlight:       maxModelInFlight,
-		MaxSandboxInFlight:     maxSandboxInFlight,
-		SuccessfulTasks:        succeeded,
-		FailedTasks:            failed,
-		SuccessRate:            math.Round(successRate*10000) / 10000,
-		SuccessRatePct:         math.Round(successRate*10000) / 100,
-		OriginalAttemptsTotal:  originalAttempts,
-		RetryAttemptsTotal:     retryAttempts,
-		EndToEndLatencyAll:     SummarizeLatencies(allE2E),
-		EndToEndLatencySuccess: SummarizeLatencies(successE2E),
-		ModelLatency:           SummarizeLatencies(modelMs),
-		ProvisioningLatency:    SummarizeLatencies(provMs),
-		CodeExecutionLatency:   SummarizeLatencies(execMs),
-		CleanupLatency:         SummarizeLatencies(cleanupMs),
-		Errors:                 errBreakdown,
-		RouterDelta:            routerDelta,
-		PreStageCluster:        preCluster,
-		PostStageCluster:       postCluster,
-		RemainingTestClaims:    remainingClaims,
-		CleanupVerifiedClean:   cleanupVerifiedClean,
-		UnavailableMetrics:     unavailable,
-		Tasks:                  tasks,
+		RunID:                   cfg.RunID,
+		StageNumber:             cfg.StageNumber,
+		Mode:                    cfg.Mode,
+		Strategy:                strategy,
+		Concurrency:             cfg.Concurrency,
+		Requested:               cfg.TaskCount,
+		WarmPoolTarget:          wpTarget,
+		TaskTimeout:             cfg.TaskTimeout.String(),
+		Stagger:                 cfg.Stagger.String(),
+		StartedAt:               startedAt,
+		CompletedAt:             completedAt,
+		WallClockMs:             roundMs(float64(completedAt.Sub(startedAt).Nanoseconds()) / 1e6),
+		MaxInFlight:             maxInFlight,
+		MaxModelInFlight:        maxModelInFlight,
+		MaxSandboxInFlight:      maxSandboxInFlight,
+		SuccessfulTasks:         succeeded,
+		FailedTasks:             failed,
+		CanceledTasks:           canceled,
+		WarmTasks:               warmTasks,
+		ColdTasks:               coldTasks,
+		SuccessRate:             math.Round(successRate*10000) / 10000,
+		SuccessRatePct:          math.Round(successRate*10000) / 100,
+		OriginalAttemptsTotal:   originalAttempts,
+		RetryAttemptsTotal:      retryAttempts,
+		EndToEndLatencyAll:      SummarizeLatencies(allE2E),
+		EndToEndLatencySuccess:  SummarizeLatencies(successE2E),
+		QueueWaitLatency:        SummarizeLatencies(queueMs),
+		ModelLatency:            SummarizeLatencies(modelMs),
+		ProvisioningLatency:     SummarizeLatencies(provMs),
+		WarmProvisioningLatency: SummarizeLatencies(warmProvMs),
+		ColdProvisioningLatency: SummarizeLatencies(coldProvMs),
+		CodeExecutionLatency:    SummarizeLatencies(execMs),
+		CleanupLatency:          SummarizeLatencies(cleanupMs),
+		Errors:                  errBreakdown,
+		RouterDelta:             routerDelta,
+		PreStageCluster:         preCluster,
+		PostStageCluster:        postCluster,
+		RemainingTestClaims:     remainingClaims,
+		CleanupVerifiedClean:    cleanupVerifiedClean,
+		UnavailableMetrics:      unavailable,
+		Tasks:                   tasks,
 	}
 
 	rep.StageHealthy, rep.StopEscalation, rep.StopReasons = EvaluateStageGate(rep)
