@@ -1,0 +1,52 @@
+# Binaries and build artifacts
+/bin/
+/dist/
+/agent
+/sandbox-runtime
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.txt
+coverage.html
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+*.kubeconfig
+kubeconfig*
+*credentials*.json
+*service-account*.json
+*.pem
+*.key
+*.crt
+
+# Terraform state and local directories
+**/.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
+*.tfplan
+crash.log
+crash.*.log
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# IDE and OS files
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

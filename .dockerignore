@@ -1,0 +1,15 @@
+.git
+.github
+.env
+.env.*
+bin/
+dist/
+dashboards/
+deploy/
+docs/
+examples/
+terraform/
+*.test
+*.out
+coverage.txt
+coverage.html
