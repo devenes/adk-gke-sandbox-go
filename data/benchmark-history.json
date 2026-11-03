@@ -163,7 +163,7 @@
       },
       "pre_stage_cluster": {
         "captured_at": "2026-10-11T13:35:59.920533Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -196,7 +196,7 @@
       },
       "post_stage_cluster": {
         "captured_at": "2026-10-11T13:38:22.478153Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -13047,7 +13047,7 @@
       },
       "pre_stage_cluster": {
         "captured_at": "2026-10-11T13:34:34.156867Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -13080,7 +13080,7 @@
       },
       "post_stage_cluster": {
         "captured_at": "2026-10-11T13:35:18.934084Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -14872,7 +14872,7 @@
       },
       "pre_stage_cluster": {
         "captured_at": "2026-10-11T13:31:31.487305Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -14905,7 +14905,7 @@
       },
       "post_stage_cluster": {
         "captured_at": "2026-10-11T13:32:11.87464Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -16572,7 +16572,7 @@
       },
       "pre_stage_cluster": {
         "captured_at": "2026-10-11T13:03:10.634Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -16605,7 +16605,7 @@
       },
       "post_stage_cluster": {
         "captured_at": "2026-10-11T13:03:40.844397Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -20020,7 +20020,7 @@
       },
       "pre_stage_cluster": {
         "captured_at": "2026-10-11T13:00:49.798268Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -20053,7 +20053,7 @@
       },
       "post_stage_cluster": {
         "captured_at": "2026-10-11T13:02:32.241178Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -32149,7 +32149,7 @@
       },
       "pre_stage_cluster": {
         "captured_at": "2026-10-11T12:59:36.984298Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -32182,7 +32182,7 @@
       },
       "post_stage_cluster": {
         "captured_at": "2026-10-11T13:00:42.431901Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -38391,7 +38391,7 @@
       },
       "pre_stage_cluster": {
         "captured_at": "2026-10-11T12:58:57.688346Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -38424,7 +38424,7 @@
       },
       "post_stage_cluster": {
         "captured_at": "2026-10-11T12:59:28.98951Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -41792,7 +41792,7 @@
       },
       "pre_stage_cluster": {
         "captured_at": "2026-10-11T12:58:07.63218Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -41825,7 +41825,7 @@
       },
       "post_stage_cluster": {
         "captured_at": "2026-10-11T12:58:17.975869Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -43337,7 +43337,7 @@
       },
       "pre_stage_cluster": {
         "captured_at": "2026-10-11T12:57:38.809531Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -43370,7 +43370,7 @@
       },
       "post_stage_cluster": {
         "captured_at": "2026-10-11T12:58:00.909241Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -44894,7 +44894,7 @@
       },
       "pre_stage_cluster": {
         "captured_at": "2026-10-11T12:56:54.948983Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -44927,7 +44927,7 @@
       },
       "post_stage_cluster": {
         "captured_at": "2026-10-11T12:57:30.644252Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -46601,7 +46601,7 @@
       },
       "pre_stage_cluster": {
         "captured_at": "2026-10-11T12:56:38.808023Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -46634,7 +46634,7 @@
       },
       "post_stage_cluster": {
         "captured_at": "2026-10-11T12:56:48.848644Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -48080,7 +48080,7 @@
       },
       "pre_stage_cluster": {
         "captured_at": "2026-10-11T12:55:45.215683Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -48113,7 +48113,7 @@
       },
       "post_stage_cluster": {
         "captured_at": "2026-10-11T12:55:59.480123Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -49051,7 +49051,7 @@
       },
       "pre_stage_cluster": {
         "captured_at": "2026-10-11T12:55:32.231755Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -49084,7 +49084,7 @@
       },
       "post_stage_cluster": {
         "captured_at": "2026-10-11T12:55:40.150237Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -49950,7 +49950,7 @@
       },
       "pre_stage_cluster": {
         "captured_at": "2026-10-11T12:55:14.3086Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -49983,7 +49983,7 @@
       },
       "post_stage_cluster": {
         "captured_at": "2026-10-11T12:55:26.521461Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -50548,7 +50548,7 @@
       },
       "pre_stage_cluster": {
         "captured_at": "2026-10-11T12:55:02.988459Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -50581,7 +50581,7 @@
       },
       "post_stage_cluster": {
         "captured_at": "2026-10-11T12:55:08.877912Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -51086,7 +51086,7 @@
       },
       "pre_stage_cluster": {
         "captured_at": "2026-10-11T12:54:45.455902Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -51119,7 +51119,7 @@
       },
       "post_stage_cluster": {
         "captured_at": "2026-10-11T12:54:58.27808Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -51577,7 +51577,7 @@
       },
       "pre_stage_cluster": {
         "captured_at": "2026-10-11T12:54:34.527647Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",
@@ -51610,7 +51610,7 @@
       },
       "post_stage_cluster": {
         "captured_at": "2026-10-11T12:54:40.433354Z",
-        "context": "gke_enes-turan-demo_us-central1_adk-sandbox-autopilot",
+        "context": "gke_your-gcp-project-id_us-central1_adk-sandbox-autopilot",
         "namespace": "agent-sandbox",
         "agent_deployment": {
           "name": "adk-agent",

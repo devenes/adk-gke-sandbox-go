@@ -431,7 +431,7 @@ func TestManifestAndRouterConfigurationConsistency(t *testing.T) {
 		}
 	}
 
-	// 7. Overlay manifests must use PROJECT_ID template placeholders and never hardcode enes-turan-demo.
+	// 7. Overlay manifests must use PROJECT_ID template placeholders and never hardcode hardcoded-project-id.
 	devPatchYAML := readManifest("deploy/overlays/dev/agent-config-patch.yaml")
 	devKustomizationYAML := readManifest("deploy/overlays/dev/kustomization.yaml")
 	for _, m := range []struct {
@@ -443,8 +443,8 @@ func TestManifestAndRouterConfigurationConsistency(t *testing.T) {
 		{"deploy/overlays/dev/agent-config-patch.yaml", devPatchYAML},
 		{"deploy/overlays/dev/kustomization.yaml", devKustomizationYAML},
 	} {
-		if strings.Contains(m.content, "enes-turan-demo") {
-			t.Fatalf("%s must not hardcode enes-turan-demo", m.name)
+		if strings.Contains(m.content, "hardcoded-project-id") {
+			t.Fatalf("%s must not hardcode hardcoded-project-id", m.name)
 		}
 	}
 	if !strings.Contains(devPatchYAML, "adk-sandbox-agent@PROJECT_ID.iam.gserviceaccount.com") {
@@ -545,7 +545,7 @@ func TestRenderDevOverlayForCustomProject(t *testing.T) {
 		"PROJECT_ID",
 		"REPLACE_WITH_PROJECT_ID",
 		"your-gcp-project-id",
-		"enes-turan-demo",
+		"hardcoded-project-id",
 	} {
 		if strings.Contains(out, forbidden) {
 			t.Fatalf("rendered manifest still contains unreplaced or hardcoded token %q", forbidden)
