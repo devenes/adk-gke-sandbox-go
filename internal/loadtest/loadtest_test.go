@@ -164,6 +164,9 @@ func (h *fakeSandboxHandle) Close(_ context.Context) error {
 func TestRunStageEndToEndConcurrencyAndAggregation(t *testing.T) {
 	rtCfg := runtime.DefaultConfig()
 	rtCfg.WorkspaceDir = t.TempDir()
+	// Allow ample headroom for 4 concurrent cold-cache `go build` invocations under -race on 2-vCPU CI runners.
+	rtCfg.DefaultTimeout = 60 * time.Second
+	rtCfg.MaxTimeout = 90 * time.Second
 	rtSrv, err := runtime.NewServer(rtCfg, nil)
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
@@ -174,18 +177,22 @@ func TestRunStageEndToEndConcurrencyAndAggregation(t *testing.T) {
 	llm := &concurrentFakeLLM{delay: 15 * time.Millisecond}
 	claimFactory := sandbox.NewDirectHTTPClaimFactory(ts.URL, ts.Client())
 
+	policy := execution.DefaultPolicy()
+	policy.DefaultTimeout = 60 * time.Second
+	policy.MaxTimeout = 90 * time.Second
+
 	stageCfg := loadtest.StageConfig{
 		StageNumber: 1,
 		Concurrency: 4,
 		TaskCount:   8,
-		TaskTimeout: 30 * time.Second,
+		TaskTimeout: 90 * time.Second,
 		Mode:        loadtest.ModeEndToEnd,
 	}
 
 	tasks, maxInFlight, maxModel, maxSandbox, start, end, err := loadtest.RunStage(context.Background(), stageCfg, loadtest.Dependencies{
 		LLM:            llm,
 		ClaimFactory:   claimFactory,
-		Policy:         execution.DefaultPolicy(),
+		Policy:         policy,
 		CleanupTimeout: 5 * time.Second,
 	})
 	if err != nil {

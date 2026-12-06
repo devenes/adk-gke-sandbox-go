@@ -3,7 +3,7 @@
 [![CI](https://github.com/devenes/adk-gke-sandbox-go/actions/workflows/ci.yml/badge.svg)](https://github.com/devenes/adk-gke-sandbox-go/actions/workflows/ci.yml)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/devenes/adk-gke-sandbox-go?logo=go&color=00ADD8)](go.mod)
 [![GKE Autopilot](https://img.shields.io/badge/GKE-Autopilot-326CE5?logo=googlecloud&logoColor=white)](https://cloud.google.com/kubernetes-engine)
-[![Google ADK](https://img.shields.io/badge/Google%20ADK-Go%20v2-4285F4?logo=google&logoColor=white)](https://github.com/google/adk)
+[![Google ADK](https://img.shields.io/badge/Google%20ADK-Go%20v2-4285F4?logo=google&logoColor=white)](https://github.com/google/adk-go)
 [![Vertex AI](https://img.shields.io/badge/Vertex%20AI-Gemini%202.5-4285F4?logo=googlecloud&logoColor=white)](https://cloud.google.com/vertex-ai)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
